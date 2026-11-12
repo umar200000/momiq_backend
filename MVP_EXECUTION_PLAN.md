@@ -2,7 +2,7 @@
 
 **Joriy D navbati:** D01–D04, D05a–D05c va D08a–D08c — jami 10 mustaqil qism tekshirib bajarilgan. D08c: video dekoderi xatosi vaqtida disk joyini qayta tekshirish; 24 ta tegishli test o‘tdi. Oldingi D08a–D08b to‘liq suite: 517 test, 505 pass, 12 skip, 0 xato. D05/D06/D07/D08/D09 ning yakuniy shartlari kutishda. Telegram, server kirishi va bloklangan jonli test bajarilmagan. Egasi so‘ragan yangi Android paketining o‘rnatilishi va ochilishi alohida o‘tdi; bu M055 yakuni emas. Tafsilot/dalil quyidagi qarorlar hujjatida.
 
-**Joriy audit yakuni:** yangi topilgan D08c nuqsoni yopildi. Shu ro‘yxat doirasida tashqi shartlarsiz bajariladigan tasdiqlangan kod nuqsoni qolmadi; 5 yakuniy D bandi yuqoridagi kutishlarga bog‘liq. Egasi ilova/adminni tekshirayotgan paytda 8081 xizmat qayta ishga tushirilmadi; D08c kodda sinalgan, ishlayotgan xizmatga hali yuklanmagan.
+**Joriy audit yakuni:** yangi topilgan D08c nuqsoni yopildi. Shu ro‘yxat doirasida tashqi shartlarsiz bajariladigan tasdiqlangan kod nuqsoni qolmadi; 5 yakuniy D bandi yuqoridagi kutishlarga bog‘liq. 2026-11-12 21:09 (Toshkent) egasi topshirig‘i bilan 8081 lokal backend D08c kodi bilan qayta ishga tushirildi. Avvalgi instance/baza saqlandi; health/admin HTTP 200, simulator TCP ulanishi va 3 D08c regressiyasi tekshirildi. Productionga chiqarilmadi.
 
 **So‘nggi tekshiruv:** iOS build/startup (birinchi ochilish va qayta ochilish) CI’da o‘tdi. D05a–D05c ikki yillik muddat hisoboti va faqat admin o‘qiydigan audit ko‘rinishi lokal tekshirildi. [Amaldagi bajarilgan qismlar va dalillar](OWNER_DECISIONS_2026-11-12.md), [retention chegarasi](RETENTION_REVIEW.md). Jismoniy tozalash/yurist/server qabuli yopilmagan.
 
