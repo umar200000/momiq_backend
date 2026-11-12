@@ -11,6 +11,7 @@ import subprocess
 import threading
 
 import video_policy
+import storage_capacity
 
 _workers = threading.BoundedSemaphore(2)
 
@@ -84,7 +85,7 @@ def available():
         return False
 
 
-def run(name, args, timeout=15):
+def run(name, args, timeout=15, *, storage_root=None):
     try:
         result = subprocess.run([executable(name), '-v', 'error', '-max_alloc', '67108864', *args],
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -94,6 +95,10 @@ def run(name, args, timeout=15):
     except OSError as error:
         raise VideoUnavailable('Video qayta ishlash xizmati hozir mavjud emas') from error
     if result.returncode or len(result.stdout) > 32768:
+        # Space may disappear after upload admission. Keep ffmpeg stderr private;
+        # recheck the output disk before blaming the user's video for a failure.
+        if storage_root is not None:
+            storage_capacity.require_space(storage_root, 0)
         raise ValueError('Video ochilmadi yoki buzilgan; MP4/MOV video tanlang')
     return result.stdout
 
@@ -145,13 +150,13 @@ def prepare(source, directory):
             '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28', '-pix_fmt', 'yuv420p',
             '-af', f"atrim=duration={measured['durationMs']/1000}",
             '-c:a', 'aac', '-b:a', '96k', '-threads', '2', '-t', '61', '-fs', str(video_policy.MAX_BYTES),
-            '-movflags', '+faststart', '-y', str(output)], timeout=90)
+            '-movflags', '+faststart', '-y', str(output)], timeout=90, storage_root=directory)
         result = probe(output)
         if output.stat().st_size >= video_policy.MAX_BYTES or abs(result['durationMs']-measured['durationMs']) > 150:
             raise ValueError('Video to‘liq qayta ishlanmadi; boshqa video tanlang')
         run('ffmpeg', ['-nostdin', '-protocol_whitelist', 'file', '-i', str(output),
                        '-frames:v', '1', '-vf', 'scale=480:480:force_original_aspect_ratio=decrease',
-                       '-map_metadata', '-1', '-threads', '1', '-y', str(poster)], timeout=15)
+                       '-map_metadata', '-1', '-threads', '1', '-y', str(poster)], timeout=15, storage_root=directory)
         result.update(sourceHash=sha256(source), videoHash=sha256(output), posterHash=sha256(poster),
                       bytes=output.stat().st_size, videoFile=output, posterFile=poster)
         return result

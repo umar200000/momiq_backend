@@ -2,13 +2,46 @@ import json
 from pathlib import Path
 import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import video_media as media
+import storage_capacity as storage
 
 
 class VideoMediaTests(unittest.TestCase):
+    def test_decoder_failure_after_disk_fills_is_retryable(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / 'report.mp4'
+            source.write_bytes(b'\x00\x00\x00\x18ftypisom' + bytes(24))
+            measured = {'durationMs': 10000, 'width': 128, 'height': 96}
+            for failed_stage in ('playback.mp4', 'poster.jpg'):
+                def decoder(command, **kwargs):
+                    target = Path(command[-1])
+                    target.write_bytes(b'TEST partial derivative')
+                    return SimpleNamespace(returncode=int(target.name == failed_stage), stdout=b'')
+                with self.subTest(stage=failed_stage), \
+                     patch.object(media, 'executable', return_value='TEST decoder'), \
+                     patch.object(media, 'probe', side_effect=lambda path: dict(measured)), \
+                     patch.object(media.subprocess, 'run', side_effect=decoder), \
+                     patch.object(storage.shutil, 'disk_usage', return_value=SimpleNamespace(free=0)):
+                    with self.assertRaises(storage.StorageUnavailable):
+                        media.prepare(source, root)
+
+    def test_failed_decoder_with_available_space_still_rejects_bad_video(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / 'report.mp4'
+            source.write_bytes(b'\x00\x00\x00\x18ftypisom' + bytes(24))
+            with patch.object(media, 'executable', return_value='TEST decoder'), \
+                 patch.object(media, 'probe', return_value={'durationMs': 10000}), \
+                 patch.object(media.subprocess, 'run', return_value=SimpleNamespace(returncode=1, stdout=b'')), \
+                 patch.object(storage.shutil, 'disk_usage', return_value=SimpleNamespace(free=storage.RESERVE_BYTES)):
+                with self.assertRaisesRegex(ValueError, 'buzilgan'):
+                    media.prepare(source, root)
+
     def test_unlaunchable_decoder_is_retryable_and_releases_worker(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

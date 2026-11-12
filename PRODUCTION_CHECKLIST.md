@@ -1,5 +1,7 @@
 **Momiq productionga tayyorlash vazifalari**
 
+2026-11-12 D08c: ffmpeg playback/poster yaratishda xato qilsa disk holati qayta tekshiriladi; joy yetishmasa buzilgan video xabari o‘rniga vaqtinchalik 503. 24 ta tegishli test o‘tdi, qisman fayl tozalanishi va ayni so‘rov qayta yuborilishi sinaldi. Faqat lokal kod; foydalanuvchi tekshirayotgan 8081 xizmat qayta yoqilmadi, production va M104 yakuniy qabuli yopilmadi. [Dalil](OWNER_DECISIONS_2026-11-12.md).
+
 2026-11-12 qo‘shimcha dalil: unsigned iOS simulator build va ikkita startup CI tekshiruvi o‘tdi. M097/M108 uchun D05a–D05c (ikki yillik hisob, admin-only audit arxivi, metadata review UI) lokal tayyor. [Bajarish dalili](OWNER_DECISIONS_2026-11-12.md) va [hali ochiq tozalash shartlari](RETENTION_REVIEW.md). Ota bandlar to‘liq yopilmagan.
 
 Holat: foydalanuvchi barcha qolgan takliflarni tasdiqladi, bosqichma-bosqich amalga oshirish boshlandi. Sana: 2026-10-27. Vazifalar faqat tegishli tekshiruvdan keyin yopiladi.

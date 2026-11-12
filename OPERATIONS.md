@@ -4,6 +4,8 @@
 
 ## VPS media hajmini boshqarish — lokal tayyor qism
 
+ffmpeg playback yoki poster yaratishda xato qaytarsa chiqish diski qayta tekshiriladi. Shu paytda 256 MiB zaxira qolmagan yoki diskni o‘lchab bo‘lmagan bo‘lsa vaqtinchalik saqlash xatosi (503) qaytadi; bu holat foydalanuvchining videosi buzilgan deb ko‘rsatilmaydi. Joy yetarli bo‘lsa mavjud media-validatsiya xatosi saqlanadi. Dekoderning xususiy stderr matni javob/logga chiqarilmaydi. Bu tekshiruv har bir kvota yoki dekoder nosozligi sababini ajratish kafolati emas.
+
 Video yuklashdan, qayta ishlashdan va yakuniy fayl yozishdan oldin disk joyi tekshiriladi. Chekni yangi yuborish va tahrirlashda ham dalil yozishdan oldin tekshiruv bor. `storage_capacity.py` texnik zaxirasi 256 MiB; undan tashqari yangi yozuvning taxminiy hajmi ham sig‘ishi kerak. Bu umumiy VPS kvotasi yoki parallel jarayonlar uchun joy band qilish kafolati emas.
 
 Video qabul qilish uchun kiruvchi hajm + ikkita 32 MiB video nusxa + 2 MiB yordamchi joy hisoblanadi; qayta ishlash va nusxani e’lon qilishdan oldin yana tekshiriladi. Chek uchun Base64 uzunligining 6 baravari + 1 MiB SQLite/jurnal zaxirasi olinadi. Bu koddagi taxminiy yuqori allowance; haqiqiy VPS sig‘imi va signal chegaralari serverga kirilgach o‘lchanadi.

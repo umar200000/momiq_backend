@@ -1,5 +1,7 @@
 # Relizdagi qolgan cheklovlar inventari
 
+2026-11-12 D08c: video qayta ishlash paytida joy tugashi noto‘g‘ri ravishda buzilgan video deb ko‘rsatilishi tuzatildi. 24 video/storage testi o‘tdi. Bu yangi aniqlangan lokal nuqson; M104 server qabuli yoki boshqa ota bandning yopilishi emas. 8081dagi foydalanuvchi sinovi davomida xizmat qayta yoqilmagan.
+
 2026-11-12 yangilanish: D08a–D08b lokal disk oldindan tekshiruvi va cheklar/video hajm hisoboti bajarildi (517 backend test: 505 pass, 12 skip). Amaldagi talab media VPSda qolishi; quyidagi eski object-storage/offsite kutish qaydlari egasining yangi qarori bilan almashtirilgan. Server qabuli, Telegram va bloklangan test ochiq qoladi. [Joriy bajarilgan qismlar](OWNER_DECISIONS_2026-11-12.md).
 
 **Keyingi yangilanish — egasi 25 savolga javob berdi:** [yangi qarorlar va D01–D09](OWNER_DECISIONS_2026-11-12.md). Pastdagi 0 ta kod ishi hisobi oldingi auditga tegishli. Saqlash, huquqiy hujjatlar, admin vakolati va operatsiya talablari yangilandi; yangi bajarilgan qismlar hamda qolgan bog‘liqliklar yangi qaydda ajratilgan.

@@ -134,6 +134,24 @@ class VideoCapacityTests(unittest.TestCase):
         saved=self.upload(booking,data,source)
         self.assertEqual(self.upload(booking,data,source),saved)
 
+    def test_decoder_disk_failure_cleans_workspace_and_same_request_can_retry(self):
+        booking=self.active();source=self.source();data=self.data()
+        with server.db() as con: before=list(con.iterdump())
+        def failed_decoder(command, **kwargs):
+            from pathlib import Path
+            Path(command[-1]).write_bytes(b'TEST partial playback')
+            return SimpleNamespace(returncode=1,stdout=b'')
+        with patch.object(booking_videos.media,'probe',return_value={'durationMs':10000}), \
+             patch.object(booking_videos.media.subprocess,'run',side_effect=failed_decoder), \
+             patch.object(storage.shutil,'disk_usage',side_effect=[
+                 SimpleNamespace(free=storage.RESERVE_BYTES+100*storage.MIB), SimpleNamespace(free=0)]):
+            with self.assertRaises(storage.StorageUnavailable): self.upload(booking,data,source)
+        with server.db() as con: self.assertEqual(list(con.iterdump()),before)
+        self.assertEqual(list((server.DATA/'care-videos').iterdir()),[])
+        self.assertTrue(source.exists())
+        saved=self.upload(booking,data,source)
+        self.assertEqual(self.upload(booking,data,source),saved)
+
     def test_video_metrics_distinguish_pending_purge_and_do_not_touch_files(self):
         booking=self.active();saved=self.upload(booking,self.data(),self.source())
         def snapshot(): return instance_report.snapshot(server.DATA,server.ENVIRONMENT)
