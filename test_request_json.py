@@ -57,7 +57,7 @@ class JsonBodyTests(unittest.TestCase):
 
     def test_small_account_actions_reject_large_bodies_before_reading(self):
         limit = 16 * 1024
-        for path in ('/api/me/role','/api/me/pets/archive','/api/auth/logout','/api/auth/logout-all','/api/admin/logout'):
+        for path in ('/api/auth/login','/api/admin/login','/api/me/role','/api/me/pets/archive','/api/auth/logout','/api/auth/logout-all','/api/admin/logout'):
             with self.subTest(path=path):
                 valid = self.handler(b'{}' + b' ' * (limit-2))
                 valid.path = path

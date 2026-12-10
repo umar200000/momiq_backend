@@ -49,7 +49,8 @@ def owner_services(con, owner):
 
 
 def read(con,owner):
-    con.execute('BEGIN')
+    if not con.in_transaction:
+        con.execute('BEGIN')
     row=con.execute('SELECT phone,account FROM users WHERE id=? AND blocked=0',(owner,)).fetchone()
     if not row:
         raise ValueError('Account unavailable')

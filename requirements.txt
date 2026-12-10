@@ -1,2 +1,4 @@
 # Complete pinned runtime with upstream release SHA-256 hashes.
+--require-hashes
+--only-binary=:all:
 -r requirements.lock

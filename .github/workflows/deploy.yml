@@ -66,6 +66,9 @@ jobs:
           path: admin-fixture
       - name: Verify admin contract and checkout identity
         run: python release_pair.py --backend . --admin admin-fixture --actual-admin-revision "$(git -C admin-fixture rev-parse HEAD)"
+      - name: Verify effective Gunicorn access log fields
+        run: |
+          gunicorn --print-config --access-logfile - wsgi:application | grep -Ex 'access_log_format[[:space:]]*= %\(s\)s %\(b\)s %\(L\)s'
       - run: python -m unittest -q
         env:
           MOMIQ_ADMIN_DIR: ${{ github.workspace }}/admin-fixture
@@ -107,6 +110,15 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Resolve paired admin for rollout verification
+        id: admin_pair
+        run: echo "revision=$(python3 release_pair.py --backend . --print-revision)" >> "$GITHUB_OUTPUT"
+      - name: Fetch exact tested admin assets
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: umar200000/momiq_admin
+          ref: ${{ steps.admin_pair.outputs.revision }}
+          path: admin-fixture
       - name: Deploy tested commit
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -122,4 +134,4 @@ jobs:
       - name: Verify HTTPS release, read paths and authentication boundaries
         env:
           COMMIT_SHA: ${{ github.sha }}
-        run: python3 deploy_smoke.py --api-url https://api.momiq.net --admin-url https://admin.momiq.net --backend-sha "$COMMIT_SHA" --mode production
+        run: python3 deploy_smoke.py --api-url https://api.momiq.net --admin-url https://admin.momiq.net --backend-sha "$COMMIT_SHA" --mode production --admin-dir admin-fixture --area-sha256 "$(python3 -c 'import service_area; print(service_area.APPROVED_SHA256)')"

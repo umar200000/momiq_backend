@@ -189,6 +189,26 @@ class ApiTests(unittest.TestCase):
         self.req('/api/notifications?before=-1',token=a['token'],expected=400)
         self.req('/api/notifications',expected=401)
 
+    def test_native_access_and_parser_logs_omit_request_data(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from socket import create_connection
+        output = StringIO()
+        with redirect_stdout(output):
+            with create_connection(self.http.server_address, timeout=5) as client:
+                client.sendall(b'GET /api/health?address=private-marker HTTP/1.0\r\nAuthorization: Bearer private-marker\r\n\r\n')
+                while client.recv(4096):
+                    pass
+            with create_connection(self.http.server_address, timeout=5) as client:
+                client.sendall(b'private-marker malformed request line\r\n\r\n')
+                while client.recv(4096):
+                    pass
+        lines = output.getvalue().splitlines()
+        self.assertEqual(lines.count('http diagnostic'),1)
+        records = [json.loads(line) for line in lines if line!='http diagnostic']
+        self.assertEqual([(r['status'],r['outcome']) for r in records if r['group']=='health'],[(200,'ok')])
+        self.assertEqual([r['status'] for r in records if r['group']=='other'],[400])
+        self.assertNotIn('private-marker',output.getvalue())
     def test_roles_and_server_listings(self):
         login = self.req('/api/auth/login','POST',{'phone':'998909991122','code':'111111','role':'sitter'})
         token, uid = login['token'],login['userId']
@@ -896,6 +916,34 @@ class ApiTests(unittest.TestCase):
             self.assertFalse(detail['before']['deleted']);self.assertTrue(detail['after']['deleted']);self.assertIsNone(detail['after']['imageSha256'])
         visible=self.req('/api/messages',token=a['token'])['messages'][-1]
         self.assertEqual(visible['text'],'Xabar o‘chirildi');self.assertIsNone(visible['image'])
+
+    def test_parallel_chat_retries_and_conflicting_text(self):
+        from concurrent.futures import ThreadPoolExecutor
+        a=self.login('998900010151')
+        self.req('/api/admin/users/'+a['userId']+'/messages','POST',{'sitter':'hoji','text':'TEST established contact','requestId':'start-contact'},admin=True)
+        message={'sitter':'hoji','text':'Original','requestId':'test-concurrent'}
+        with ThreadPoolExecutor(4) as pool:
+            results=list(pool.map(lambda _:self.req('/api/messages','POST',message,token=a['token']),range(4)))
+        self.assertTrue(all(len(r['messages'])==2 for r in results))
+        self.assertEqual(len({r['messages'][-1]['id'] for r in results}),1)
+        self.req('/api/messages','POST',{**message,'text':'Different'},token=a['token'],expected=409)
+        self.assertEqual(self.req('/api/messages',token=a['token'])['messages'][-1]['text'],'Original')
+
+    def test_revoked_sender_and_newly_blocked_recipient_cannot_commit_message(self):
+        from unittest.mock import patch
+        a=self.login('998900010152')
+        message={'sitter':'hoji','text':'Test','requestId':'test-revoked'}
+        def revoke(_):
+            with server.db() as other: other.execute('DELETE FROM sessions WHERE user_id=?',(a['userId'],))
+        def block(_):
+            with server.db() as other: other.execute('UPDATE users SET blocked=1 WHERE id=?',(a['userId'],))
+        with patch.object(server,'photo',revoke):
+            self.req('/api/messages','POST',message,token=a['token'],expected=401)
+        with patch.object(server,'photo',block):
+            self.req('/api/admin/users/'+a['userId']+'/messages','POST',message,admin=True,expected=409)
+        with server.db() as con:
+            self.assertEqual(con.execute('SELECT COUNT(*) FROM messages WHERE user_id=?',(a['userId'],)).fetchone()[0],0)
+            self.assertFalse(con.execute("SELECT 1 FROM audit WHERE action='reply' AND target=?",(a['userId'],)).fetchone())
     def test_validation_origin_and_revocation(self):
         a=self.login('998906666666')
         self.req('/api/messages','POST',{'sitter':'unknown','text':'x'},token=a['token'],expected=400)
@@ -904,6 +952,259 @@ class ApiTests(unittest.TestCase):
         self.req('/api/admin/users',admin=True,origin='https://evil.example',expected=403)
         self.req('/api/auth/logout','POST',{},token=a['token'])
         self.req('/api/me',token=a['token'],expected=401)
+
+    def test_profile_export_uses_session_owner_and_excludes_media_and_internal_fields(self):
+        path='/api/me/profile-export'
+        owner=self.login('998900010811')
+        other=self.login('998900010812')
+        data=owner['account']
+        data.update(profile={'first':'Exported','last':'TEST','photo':'PRIVATE photo'},
+                    addresses=[{'id':'test','address':'TEST outside fixture','apartment':'Gate 1','unknown':'PRIVATE'}],
+                    pets=[{'id':'pet','name':'Cat','photo':'PRIVATE image','notes':{'file':'PRIVATE'}}],
+                    sitterProfile={'housing':'house','years':3,'about':'Owner','homePhotos':['PRIVATE']},
+                    support=[{'text':'PRIVATE message'}],session='PRIVATE token')
+        with server.db() as con:
+            con.execute('UPDATE users SET account=? WHERE id=?',(json.dumps(data),owner['userId']))
+        self.req(path,expected=401)
+        self.req(path,admin=True,expected=401)
+        self.req(path+'?owner='+owner['userId'],token=other['token'],expected=400)
+        self.req(path,'POST',{},token=owner['token'],expected=405)
+        output=self.req(path,token=owner['token'])
+        self.assertEqual((output['format'],output['ownerId'],output['profile']['phone']),
+                         ('momiq-profile-v1',owner['userId'],'998900010811'))
+        self.assertEqual(output['addresses'][0]['apartment'],'Gate 1')
+        self.assertEqual(output['pets'],[{'id':'pet','name':'Cat'}])
+        self.assertNotIn('PRIVATE',json.dumps(output))
+        self.assertNotIn('Exported',json.dumps(self.req(path,token=other['token'])))
+        with server.db() as con:
+            con.execute('UPDATE users SET blocked=1 WHERE id=?',(owner['userId'],))
+        self.req(path,token=owner['token'],expected=403)
+
+
+    def test_approved_city_and_province_addresses_and_sitter_listing(self):
+        from unittest.mock import patch
+        import service_area
+        conf=service_area.configuration({'MOMIQ_ENV':'production'})
+        owner=self.login('998900010291')
+        other=self.login('998900010292')
+        profile=owner['account']
+        profile['profile'].update(first='TEST',last='address')
+        profile['sitterProfile']={'housing':'house'}
+        from dataclasses import replace
+        with patch.object(server,'SETTINGS',replace(server.SETTINGS,area=service_area.load(conf))):
+            for lon,lat in [(69.2797,41.3112),(69.5822,41.4689),(70.1436,41.0167),(69.269,40.217)]:
+                address={'id':'one','label':'TEST','address':'private road','apartment':'Gate 7','lat':lat,'lon':lon}
+                profile['addresses']=[address]
+                saved=self.req('/api/me','PUT',profile,token=owner['token'])
+                profile=saved['account']
+                self.assertEqual(saved['account']['addresses'],[address])
+            outside={**address,'lon':66.9749,'lat':39.6542}
+            rejected={**profile,'addresses':[outside]}
+            self.req('/api/me','PUT',rejected,token=owner['token'],expected=400)
+            self.req('/api/admin/users/'+owner['userId'],'PUT',{'account':rejected,'_revision':profile['_revision'],'reason':'TEST outside'},admin=True,expected=400)
+            self.assertEqual(self.req('/api/me',token=owner['token'])['account']['addresses'],[address])
+            self.assertEqual(self.req('/api/me',token=other['token'])['account']['addresses'],[])
+            listing={'type':'personal','pets':['cat'],'price':50000,'active':True,'location':outside}
+            self.req('/api/me/listings','PUT',{'housing':'house','listings':[listing]},token=owner['token'],expected=400)
+            listing['location']=address
+            # Geographically valid is still not administrator-approved.
+            self.req('/api/me/listings','PUT',{'housing':'house','listings':[listing],'_revision':0},token=owner['token'],expected=403)
+            profile['addresses']=[]
+            self.assertEqual(self.req('/api/me','PUT',profile,token=owner['token'])['account']['addresses'],[])
+
+    def test_revocation_during_profile_validation_prevents_write(self):
+        from unittest.mock import patch
+        a=self.login('998900011041')
+        changed={**a['account'],'profile':{'first':'Attempt','last':'TEST'}}
+        validate=server.validate_account
+        def revoke(data):
+            result=validate(data)
+            with server.db() as writer:
+                writer.execute('DELETE FROM sessions WHERE user_id=?',(a['userId'],))
+            return result
+        with patch.object(server,'validate_account',revoke):
+            self.req('/api/me','PUT',changed,token=a['token'],expected=401)
+        with server.db() as con:
+            saved=json.loads(con.execute('SELECT account FROM users WHERE id=?',(a['userId'],)).fetchone()[0])
+            self.assertEqual(saved,{k:v for k,v in a['account'].items() if k not in ('_revision','sitterApplication')})
+
+    def test_removed_sitter_profile_cannot_publish_after_validation(self):
+        from unittest.mock import patch
+        a=self.login('998900011042')
+        profile={**a['account'],'profile':{'first':'Sitter','last':'TEST'},'sitterProfile':{'housing':'house'}}
+        self.req('/api/me','PUT',profile,token=a['token'])
+        validate=server.validate_listings
+        def remove_profile(data):
+            result=validate(data)
+            with server.db() as writer:
+                writer.execute("UPDATE users SET account=json_set(account,'$.sitterProfile',NULL) WHERE id=?",(a['userId'],))
+            return result
+        with patch.object(server,'validate_listings',remove_profile):
+            self.req('/api/me/listings','PUT',{'housing':'house','listings':[]},token=a['token'],expected=403)
+        with server.db() as con:
+            self.assertFalse(con.execute('SELECT 1 FROM listings WHERE user_id=?',(a['userId'],)).fetchone())
+
+    def test_operator_profile_revision_rejects_stale_values_and_preserves_other_fields(self):
+        a=self.login('998900011056');uid=a['userId'];path='/api/admin/users/'+uid
+        saved={**a['account'],'language':'en','profile':{'first':'Alice','last':'New','photo':None}}
+        with server.db() as con:
+            con.execute('UPDATE users SET account=?,blocked=1 WHERE id=?',(json.dumps(saved),uid))
+        edit={'account':{**saved,'profile':{**saved['profile'],'first':'Anna'}},'_revision':0,'reason':'TEST correction'}
+        self.req(path,'PUT',edit,admin=True)
+        self.req(path,'PUT',edit,admin=True,expected=409)
+        with server.db() as con:
+            account,blocked=con.execute('SELECT account,blocked FROM users WHERE id=?',(uid,)).fetchone()
+            account=json.loads(account)
+            self.assertEqual((account['profile']['first'],account['profile']['last'],account['language'],blocked),('Anna','New','en',1))
+            self.assertEqual(con.execute("SELECT count(*) FROM audit WHERE action='update-user' AND json_extract(target,'$.userId')=?",(uid,)).fetchone()[0],1)
+
+    def test_admin_profile_only_edit_keeps_blocked_account_blocked(self):
+        a=self.login('998900011043');path='/api/admin/users/'+a['userId']
+        self.req(path,'PUT',{'blocked':True,'_revision':0,'reason':'TEST block'},admin=True)
+        profile={**a['account'],'profile':{'first':'Edited','last':'TEST'}}
+        self.req(path,'PUT',{'account':profile,'blocked':False,'_revision':0,'reason':'TEST stale'},admin=True,expected=409)
+        self.req(path,'PUT',{'account':profile,'_revision':1,'reason':'TEST edit'},admin=True)
+        with server.db() as con:
+            self.assertEqual(con.execute('SELECT blocked FROM users WHERE id=?',(a['userId'],)).fetchone()[0],1)
+        self.req('/api/me',token=a['token'],expected=401)
+
+    def test_calendar_survives_older_client_and_admin_writes_but_can_be_cleared(self):
+        owner=self.login('998900010315')
+        path='/api/admin/users/'+owner['userId']
+        account=owner['account']
+        account['profile'].update(first='TEST',last='Calendar')
+        schedule={'start':540,'end':1080,'days':[True]*5+[False]*2}
+        dates=['2026-12-10']
+        account['sitterProfile']={'schedule':schedule,'closedDates':dates}
+        def save(data,status=200):
+            revision=self.req('/api/me',token=owner['token'])['account']['_revision']
+            return self.req('/api/me','PUT',{**data,'_revision':revision},token=owner['token'],expected=status)
+        save(account)
+        expected={**schedule,'timezone':'Asia/Tashkent'}
+        for invalid in ({'schedule':{**schedule,'start':1080}}, {'closedDates':dates*2}):
+            save({**account,'sitterProfile':invalid},400)
+        legacy={**account,'sitterProfile':{'about':'TEST text'}}
+        self.assertEqual(save(legacy)['account']['sitterProfile']['schedule'],expected)
+        self.req(path,'PUT',{'account':legacy,'_revision':self.req('/api/me',token=owner['token'])['account']['_revision'],'reason':'TEST legacy calendar'},admin=True)
+        stored=self.req('/api/me',token=owner['token'])['account']['sitterProfile']
+        self.assertEqual((stored['schedule'],stored['closedDates']),(expected,dates))
+        exported=self.req('/api/me/profile-export',token=owner['token'])['sitterProfile']
+        self.assertEqual((exported['schedule'],exported['closedDates']),(expected,dates))
+        cleared=save({**account,'sitterProfile':{'schedule':None,'closedDates':[]}})['account']['sitterProfile']
+        self.assertIsNone(cleared.get('schedule'))
+        self.assertEqual(cleared['closedDates'],[])
+        with server.db() as con:
+            con.execute("UPDATE users SET account=json_set(account,'$.sitterProfile.closedDates',NULL) WHERE id=?",
+                        (owner['userId'],))
+        self.assertNotIn('closedDates',save(legacy)['account']['sitterProfile'])
+
+    def test_address_identity_is_unambiguous_without_blocking_legacy_profile_edits(self):
+        owner=self.login('998900010316')
+        account=owner['account']
+        account['profile'].update(first='TEST',last='Owner')
+        home={'id':'home','label':'','apartment':'','address':'TEST Tashkent','lat':41.30,'lon':69.27}
+        def save(rows,status=200):
+            revision=self.req('/api/me',token=owner['token'])['account']['_revision']
+            return self.req('/api/me','PUT',{**account,'addresses':rows,'_revision':revision},token=owner['token'],expected=status)
+        save([home])
+        for extra in ({**home,'label':'Other'}, {**home,'id':' home '},
+                      {**home,'id':'   '}, {**home,'id':'new','address':'  '}):
+            save([home,extra],400)
+        self.assertEqual(self.req('/api/me',token=owner['token'])['account']['addresses'],[home])
+        self.req('/api/admin/users/'+owner['userId'],'PUT',
+                 {'account':{**account,'addresses':[home,home]},'_revision':1,'reason':'TEST duplicate'},admin=True,expected=400)
+        old=[{**home,'address':'TEST historical','lat':39.65,'lon':66.97},home]
+        with server.db() as con:
+            con.execute('UPDATE users SET account=? WHERE id=?',(json.dumps({**account,'addresses':old}),owner['userId']))
+        account['language']='ru'
+        from unittest.mock import patch
+        import service_area
+        area=service_area.load(service_area.configuration({'MOMIQ_ENV':'production'}))
+        from dataclasses import replace
+        with patch.object(server,'SETTINGS',replace(server.SETTINGS,area=area)):
+            self.assertEqual(save(old)['account']['language'],'ru')
+        save([*old,{**home,'label':'Third duplicate'}],400)
+        self.assertEqual(save([old[1]])['account']['addresses'],[old[1]])
+
+    def test_admin_users_loads_roles_once_and_keeps_empty_and_multiple_roles(self):
+        from unittest.mock import patch
+        account = json.dumps(server.default_account())
+        with server.db() as con:
+            con.executemany('INSERT INTO users VALUES(?,?,?,0,?)',
+                            [(uid,'test-'+uid,account,server.now()) for uid in ('aa11','aa12')])
+            con.executemany('INSERT INTO user_roles VALUES(?,?)',[('aa11','sitter'),('aa11','customer')])
+        original_db = server.db
+        queries = []
+        def observed():
+            con = original_db()
+            con.set_trace_callback(queries.append)
+            return con
+        with patch.object(server,'db',observed):
+            rows = self.req('/api/admin/users?q=test-aa',admin=True)['users']
+        roles = {row['id']:row['roles'] for row in rows}
+        self.assertEqual(roles['aa11'],['customer','sitter'])
+        self.assertEqual(roles['aa12'],[])
+        self.assertEqual(sum('FROM user_roles' in sql for sql in queries),1)
+
+    def test_one_damaged_legacy_name_does_not_hide_other_accounts_or_rewrite_storage(self):
+        owner=self.login('998900011087')
+        account=owner['account']
+        account['profile']['first']='TEST'+chr(0xd800)+'🐾'
+        original=json.dumps(account)
+        def restore():
+            with server.db() as con:
+                con.execute('UPDATE users SET account=? WHERE id=?',(json.dumps(server.default_account()),owner['userId']))
+        self.addCleanup(restore)
+        with server.db() as con:
+            con.execute('UPDATE users SET account=? WHERE id=?',(original,owner['userId']))
+        other=self.login('998900011088')
+        users={u['id']:u for u in self.req('/api/admin/users?q=99890001108',admin=True)['users']}
+        self.assertIn(other['userId'],users)
+        self.assertEqual(users[owner['userId']]['account']['profile']['first'],'TEST�🐾')
+        self.assertEqual(self.req('/api/me',token=owner['token'])['account']['profile']['first'],'TEST�🐾')
+        self.req('/api/admin/users',token=other['token'],expected=401)
+        with server.db() as con:
+            self.assertEqual(con.execute('SELECT account FROM users WHERE id=?',(owner['userId'],)).fetchone()[0],original)
+
+    def test_admin_block_only_edit_keeps_concurrent_profile_update(self):
+        from unittest.mock import patch
+        a=self.login('998900011044')
+        original=server.Handler.body
+        def edit_during_request(handler):
+            data=original(handler)
+            with server.db() as writer:
+                writer.execute("UPDATE users SET account=json_set(account,'$.profile.first','New name') WHERE id=?",(a['userId'],))
+            return data
+        with patch.object(server.Handler,'body',edit_during_request):
+            self.req('/api/admin/users/'+a['userId'],'PUT',{'blocked':True,'_revision':0,'reason':'TEST block only'},admin=True)
+        with server.db() as con:
+            row=con.execute("SELECT json_extract(account,'$.profile.first'),blocked FROM users WHERE id=?",(a['userId'],)).fetchone()
+            self.assertEqual(tuple(row),('New name',1))
+
+    def test_repeated_block_revision_records_one_transition(self):
+        a=self.login('998900011057');path='/api/admin/users/'+a['userId']
+        data={'blocked':True,'_revision':0,'reason':'TEST block'}
+        self.req(path,'PUT',data,admin=True)
+        self.req(path,'PUT',data,admin=True,expected=409)
+        self.req(path,'PUT',{'blocked':False,'_revision':1,'reason':'TEST unblock'},admin=True)
+        with server.db() as con:
+            self.assertEqual(con.execute('SELECT blocked FROM users WHERE id=?',(a['userId'],)).fetchone()[0],0)
+            self.assertEqual(con.execute("SELECT count(*) FROM audit WHERE action='update-user' AND json_extract(target,'$.userId')=?",(a['userId'],)).fetchone()[0],2)
+
+    def test_revoked_operator_cannot_finish_profile_edit_or_leave_audit(self):
+        from unittest.mock import patch
+        a=self.login('998900011045')
+        original=server.validate_account
+        def revoke(data):
+            with server.db() as writer:
+                writer.execute("DELETE FROM sessions WHERE role='admin'")
+            return original(data)
+        with patch.object(server,'validate_account',revoke):
+            self.req('/api/admin/users/'+a['userId'],'PUT',
+                     {'account':{**a['account'],'profile':{'first':'Attempt','last':'TEST'}},'_revision':0,'reason':'TEST revocation'},admin=True,expected=401)
+        with server.db() as con:
+            self.assertEqual(json.loads(con.execute('SELECT account FROM users WHERE id=?',(a['userId'],)).fetchone()[0]),{k:v for k,v in a['account'].items() if k not in ('_revision','sitterApplication')})
+            self.assertFalse(con.execute("SELECT 1 FROM audit WHERE action='update-user' AND target=?",(a['userId'],)).fetchone())
     def test_photo_settings_and_persistence(self):
         a=self.login('998907777777')
         png=fixture_image()

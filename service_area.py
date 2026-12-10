@@ -109,8 +109,21 @@ def require(area, location, environment):
 
 
 def changed_addresses(area, previous, account, environment):
-    before = {a['id']:a for a in previous.get('addresses',[]) if isinstance(a,dict) and isinstance(a.get('id'),str) and a['id']}
-    for address in account.get('addresses',[]):
-        original = before.get(address.get('id'))
-        if original is None or any(original.get(k) != address.get(k) for k in ('lat','lon','address','apartment','label')):
-            require(area,address,environment)
+    # Preserve each unchanged historical occurrence, including duplicate IDs.
+    # New or edited addresses must have an unambiguous identity and valid area.
+    from collections import Counter
+    def canonical(address):
+        return {**{k:(address.get(k) or '').strip() for k in ('id','label','address','apartment')},
+                **{k:address.get(k) for k in ('lat','lon')}}
+    before = [canonical(a) for a in previous.get('addresses',[]) if isinstance(a,dict)
+              and all(a.get(k) is None or isinstance(a.get(k),str) for k in ('id','label','address','apartment'))]
+    addresses = account.get('addresses',[])
+    counts = Counter(a.get('id') for a in addresses)
+    for address in addresses:
+        item = canonical(address)
+        if item in before:
+            before.remove(item)
+            continue
+        if not item['id'] or not item['address'] or counts[item['id']] != 1:
+            raise ValueError('Manzil ID yoki matni noto‘g‘ri')
+        require(area,address,environment)

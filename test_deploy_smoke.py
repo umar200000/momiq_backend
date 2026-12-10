@@ -174,6 +174,21 @@ class DeploySmokeTests(unittest.TestCase):
         with patch.object(deploy_smoke, 'MAX_RESPONSE', 8):
             with self.assertRaisesRegex(deploy_smoke.SmokeFailure, 'limit exceeded'): self.check()
 
+    def test_smoke_rejects_an_edge_that_accepts_an_oversized_target(self):
+        self.responses['/api/health?q='+'x'*4096]=(200,b'{}',{})
+        with self.assertRaisesRegex(deploy_smoke.SmokeFailure,'request-target-limit'):
+            self.check()
+
+    def test_smoke_rejects_an_edge_that_discards_origin_headers(self):
+        original=server.Handler.handle_request
+        def drop_origin(handler):
+            if handler.headers.get('Origin') is not None:
+                del handler.headers['Origin']
+            return original(handler)
+        with patch.object(server.Handler,'handle_request',drop_origin):
+            with self.assertRaisesRegex(deploy_smoke.SmokeFailure,'client-origin-foreign'):
+                self.check()
+
     def test_unauthorized_status_cannot_mask_an_account_leak(self):
         self.responses['/api/me'] = (401,b'{"error":"Unauthorized","phone":"private-value"}',
             {'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})

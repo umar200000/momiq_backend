@@ -218,7 +218,7 @@ def validate_account(data):
     if not result["profile"]["first"] or not result["profile"]["last"]:
         raise ValueError("Ism va familiya majburiy")
     fav = data.get("favorites", [])
-    if not isinstance(fav, list) or any(not isinstance(x, str) for x in fav):
+    if not isinstance(fav, list) or len(fav)>500 or any(not isinstance(x, str) or len(x)>100 for x in fav):
         raise ValueError("Enaga noto‘g‘ri")
     if fav:
         with db() as con:
@@ -228,13 +228,11 @@ def validate_account(data):
     addresses = data.get("addresses", [])
     if not isinstance(addresses, list) or len(addresses) > 30:
         raise ValueError("Manzillar soni noto‘g‘ri")
-    normalized_addresses, address_ids = [], set()
+    normalized_addresses = []
     for item in addresses:
         if not isinstance(item, dict):
             raise ValueError("Manzil noto‘g‘ri")
         normalized = {key:string('' if item.get(key) is None else item[key],500) for key in ["id", "label", "address", "apartment"]}
-        if not normalized['id'] or normalized['id'] in address_ids or not normalized['address']: raise ValueError('Manzil ID yoki matni noto‘g‘ri')
-        address_ids.add(normalized['id'])
         lat, lon = item.get("lat"), item.get("lon")
         if type(lat) not in (int,float) or type(lon) not in (int,float) or not -90 <= lat <= 90 or not -180 <= lon <= 180:
             raise ValueError("Manzil koordinatalari noto‘g‘ri")
@@ -329,7 +327,7 @@ class ApiError(Exception):
     def __init__(self, status, message):
         self.status, self.message = status, message
 
-SMALL_ACCOUNT_ACTIONS = frozenset(('/api/me/role', '/api/me/pets/archive',
+SMALL_ACCOUNT_ACTIONS = frozenset(('/api/auth/login', '/api/admin/login', '/api/me/role', '/api/me/pets/archive',
                                    '/api/auth/logout', '/api/auth/logout-all', '/api/admin/logout'))
 
 class Handler(BaseHTTPRequestHandler):
@@ -839,35 +837,39 @@ class Handler(BaseHTTPRequestHandler):
         from request_logging import access_record
         started=time.monotonic();outcome='ok'
         self._dispatch_logging=True;self._dispatch_status=0
-        try: self.handle_request()
-        except (ApiError,request_json.BodyError,wallet.WalletError,catalog.CatalogError,notifications.NotificationError,conversations.ChatError,booking_engine.BookingError) as e:
-            outcome='rejected';self.reply(e.status,{'error':e.message})
-        except service_area.AreaUnavailable as e:
-            outcome='rejected';self.reply(503,{'error':str(e)})
-        except service_area.OutsideArea as e:
-            outcome='invalid_input';self.reply(400,{'error':str(e)})
-        except (MediaBusy, VideoUnavailable) as e:
-            outcome='media_busy';self.reply(503,{'error':str(e)})
-        except storage_capacity.StorageUnavailable:
-            outcome='storage_busy';self.reply(503,{'error':storage_capacity.UNAVAILABLE})
-        except (ValueError,KeyError,TypeError):
-            outcome='invalid_input';self.reply(400,{'error':'Ma’lumotlarni tekshiring'})
-        except (BrokenPipeError,ConnectionResetError): outcome='disconnected'
-        except OSError as e:
-            if e.errno in (errno.ENOSPC, errno.EDQUOT):
+        try:
+            try: self.handle_request()
+            except (ApiError,request_json.BodyError,wallet.WalletError,catalog.CatalogError,notifications.NotificationError,conversations.ChatError,booking_engine.BookingError) as e:
+                outcome='rejected';self.reply(e.status,{'error':e.message})
+            except service_area.AreaUnavailable as e:
+                outcome='rejected';self.reply(503,{'error':str(e)})
+            except service_area.OutsideArea as e:
+                outcome='invalid_input';self.reply(400,{'error':str(e)})
+            except (MediaBusy, VideoUnavailable) as e:
+                outcome='media_busy';self.reply(503,{'error':str(e)})
+            except storage_capacity.StorageUnavailable:
                 outcome='storage_busy';self.reply(503,{'error':storage_capacity.UNAVAILABLE})
-            else:
-                outcome='server_error';self.reply(500,{'error':'Server xatosi'})
-        except sqlite3.OperationalError as e:
-            if (getattr(e,'sqlite_errorcode',0)&255)==sqlite3.SQLITE_FULL:
-                outcome='storage_busy';self.reply(503,{'error':storage_capacity.UNAVAILABLE})
-            elif (getattr(e,'sqlite_errorcode',0)&255) in (sqlite3.SQLITE_BUSY,sqlite3.SQLITE_LOCKED):
-                outcome='database_busy';self.reply(503,{'error':'Xizmat vaqtincha band. Biroz kutib qayta urining.'})
-            else:
-                outcome='server_error';self.reply(500,{'error':'Server xatosi'})
-        except Exception:
-            outcome='server_error'
-            self.reply(500,{'error':'Server xatosi'})
+            except (ValueError,KeyError,TypeError):
+                outcome='invalid_input';self.reply(400,{'error':'Ma’lumotlarni tekshiring'})
+            except (BrokenPipeError,ConnectionResetError): outcome='disconnected'
+            except OSError as e:
+                if e.errno in (errno.ENOSPC, errno.EDQUOT):
+                    outcome='storage_busy';self.reply(503,{'error':storage_capacity.UNAVAILABLE})
+                else:
+                    outcome='server_error';self.reply(500,{'error':'Server xatosi'})
+            except sqlite3.OperationalError as e:
+                if (getattr(e,'sqlite_errorcode',0)&255)==sqlite3.SQLITE_FULL:
+                    outcome='storage_busy';self.reply(503,{'error':storage_capacity.UNAVAILABLE})
+                elif (getattr(e,'sqlite_errorcode',0)&255) in (sqlite3.SQLITE_BUSY,sqlite3.SQLITE_LOCKED):
+                    outcome='database_busy';self.reply(503,{'error':'Xizmat vaqtincha band. Biroz kutib qayta urining.'})
+                else:
+                    outcome='server_error';self.reply(500,{'error':'Server xatosi'})
+            except Exception:
+                outcome='server_error'
+                self.reply(500,{'error':'Server xatosi'})
+        except (BrokenPipeError, ConnectionResetError):
+            # A client can disconnect while an error response is being written.
+            outcome='disconnected'
         finally:
             status=self._dispatch_status
             if outcome=='ok' and isinstance(status,int) and status>=400:outcome='rejected'

@@ -59,7 +59,7 @@ def check(api_url, admin_url, revision, mode, admin_dir=None, *, mobile_release=
             except HTTPError as error:
                 response = error
             with response:
-                if response.status != status:
+                if response.status not in (status if isinstance(status,tuple) else (status,)):
                     raise SmokeFailure(name + ': unexpected HTTP status ' + str(response.status))
                 raw = response.read(MAX_RESPONSE + 1)
                 if len(raw) > MAX_RESPONSE:
@@ -82,7 +82,7 @@ def check(api_url, admin_url, revision, mode, admin_dir=None, *, mobile_release=
                     body = raw
                 if status==401 and (set(body)!={'error'} or not isinstance(body['error'],str) or not body['error'].strip()):
                     raise SmokeFailure(name + ': invalid authentication error body')
-                checks.append({'check': name, 'status': status,
+                checks.append({'check': name, 'status': response.status,
                                'durationMs': round((time.monotonic() - started) * 1000, 2)})
                 return body, response.headers
         except (URLError, OSError, HTTPException):
@@ -109,6 +109,8 @@ def check(api_url, admin_url, revision, mode, admin_dir=None, *, mobile_release=
     if mobile_release or area_sha256 is not None:
         if not re.fullmatch('[0-9a-f]{64}', area_sha256 or '') or health.get('serviceAreaSha256') != area_sha256:
             raise SmokeFailure('Loaded service area differs from the approved release boundary')
+    fetch('query-fields-boundary', api_url, '/api/health?'+'&'.join(['q=1']*32))
+    fetch('request-target-limit', api_url, '/api/health?q='+'x'*4096, status=(400,414), json_body=False)
     rejected, _ = fetch('excess-query-fields', api_url, '/api/health?'+'&'.join(['q=1']*33), status=400)
     if set(rejected) != {'error'} or not isinstance(rejected['error'],str):
         raise SmokeFailure('Unexpected query limit response')
@@ -133,6 +135,11 @@ def check(api_url, admin_url, revision, mode, admin_dir=None, *, mobile_release=
     fetch('anonymous-admin', admin_url, '/api/admin/users', status=401)
     fetch('invalid-admin-cookie', admin_url, '/api/admin/users', status=401,
           headers={'Cookie': 'momiq_admin=deployment-smoke-invalid'})
+    for name,base,path in (('client',api_url,'/api/me'),('admin',admin_url,'/api/admin/users')):
+        for suffix,origin in (('foreign','https://foreign.invalid'),('path',base+'/extra')):
+            rejected,_=fetch(name+'-origin-'+suffix,base,path,status=403,headers={'Origin':origin})
+            if set(rejected)!={'error'} or not isinstance(rejected['error'],str):
+                raise SmokeFailure('Unexpected origin rejection body')
     if api_url != admin_url:
         fetch('public-admin-boundary', api_url, '/api/admin/users', status=404, json_body=False)
         fetch('admin-client-boundary', admin_url, '/api/me', status=404, json_body=False)
