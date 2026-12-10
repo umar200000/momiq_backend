@@ -1,5 +1,7 @@
 # Hozir bajariladigan ishlar — 2026-11-12
 
+**2026-12-10 keyingi ichki navbat:** [IR16–IR17](INTERNAL_RELEASE_AUDIT_2026-12-10.md) — qayta yuborilgan e’londa administrator talabi va apellyatsiyada asl qaror dalili tuzatildi. Server va panel sinovlari, mobil moslik hamda to‘liq/CI holati shu hisobotda. Integratsiyalar va bloklangan ishlar ochilmadi.
+
 **2026-12-10 davom:** [CI01–CI07 tekshiruvlari](CI_RELEASE_CHECKS_2026-12-10.md) joriy ish shoxlarining dalili. Backend CI’dagi admin katalogi yo‘li tuzatilib Linux sinovlari o‘tdi; admin CI ham o‘tdi. Mobil test, Android/iOS paketlar va iOS first-launch/cold-restart ham success. Ichki navbatda 2 800 so‘rovli lokal yuklama, 100 parallel bronning jurnal yaxlitligi hamda CI kutubxona litsenziya artifactlari tekshirildi. Ota M bandlar yakuniy server/qurilma/provayder qabulisiz yopilmadi; bloklangan va keyinga qoldirilgan ishlar o‘z holida.
 
 **2026-12-10 versiyalarni birlashtirish:** [13 konflikt yechimi va uch loyiha moslik dalillari](RELEASE_ALIGNMENT_2026-12-10.md). 13/13 konflikt yopildi, admin SHA yangilandi va uch repo ish shoxi GitHubga push qilindi. Backend 548 pass/12 skip, mobil 931 pass/1 skip + analyze toza, admin 130+4 pass; qo‘shma API shartnomalari o‘tdi. Main/production o‘zgarmadi. Quyidagi 2026-12-08 ko‘rigidagi «13 konflikt ochiq» holati tarixiy; joriy natija yangi hisobotda. Integratsiyalar, jonli bloklangan test va server qabuli alohida qoladi.

@@ -32,6 +32,21 @@ class AppealResolutionTests(unittest.TestCase):
         body=self.reply(action='resolve',decisionVersion=page['decisionContext']['version'])
         return identity,path,page,body
 
+    def test_owner_resubmission_does_not_rewrite_the_decision_shown_to_appeal_admin(self):
+        identity,path,original,body=self.prepare()
+        with server.db() as con:revision=catalog.revision(con,'abc')
+        self.save(revision=revision)
+        current=self.admin(path)['decisionContext']
+        previous=original['decisionContext']
+        self.assertEqual(current['snapshot']['status'],'pending')
+        self.assertEqual(current['snapshot']['decision'],previous['snapshot']['decision'])
+        self.assertEqual(current['sourceEvent'],previous['sourceEvent'])
+        self.assertEqual(current['snapshot']['decisionRevision'],previous['snapshot']['decisionRevision'])
+        self.assertNotEqual(current['version'],previous['version'])
+        self.admin(path,body,status=409)
+        closed=self.admin(path,{**body,'decisionVersion':current['version']})
+        self.assertEqual(closed['items'][-1]['resolution']['snapshot']['decision'],previous['snapshot']['decision'])
+
     def snapshot(self):
         with server.db() as con:
             names=[r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")]

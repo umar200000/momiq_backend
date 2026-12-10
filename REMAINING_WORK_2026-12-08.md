@@ -1,5 +1,7 @@
 # Momiq — qolgan ishlarning yagona ro‘yxati va muddat bahosi
 
+**2026-12-10 ichki oqimlar davomi:** [IR16–IR17 moderatsiya va apellyatsiya tuzatishlari](INTERNAL_RELEASE_AUDIT_2026-12-10.md). Yangi M band qo‘shilmadi; ota bandlarni ichki tuzatish bilan to‘liq yopish da’vo qilinmaydi.
+
 **2026-12-10 hosted CI yangilanishi:** [CI01–CI07, topilgan xato va ichki dalillar](CI_RELEASE_CHECKS_2026-12-10.md). Quyidagi eski lokal test sonlari tarixiy; yangi Linux CI, mobil paketlar va startupning joriy holati shu hisobotda. M007/M099 yuklama, M105/M130 uzilish hamda M107 litsenziya tekshiruvlarining ichki qismlari yangilandi. Ota bandlar soni o‘zgarmadi: 54 ochiq katakdan 53 tasi qabulni kutadi, M114 waived.
 
 **2026-12-10 versiyalarni birlashtirish:** [13 konflikt yechimi va uch loyiha moslik dalillari](RELEASE_ALIGNMENT_2026-12-10.md). 13/13 konflikt yopildi, admin SHA yangilandi va uch repo ish shoxi GitHubga push qilindi. Backend 548 pass/12 skip, mobil 931 pass/1 skip + analyze toza, admin 130+4 pass; qo‘shma API shartnomalari o‘tdi. Main/production o‘zgarmadi. Quyidagi 2026-12-08 ko‘rigidagi «13 konflikt ochiq» holati tarixiy; joriy natija yangi hisobotda. Integratsiyalar, jonli bloklangan test va server qabuli alohida qoladi.
@@ -114,7 +116,7 @@ Texnik ish uchun dastlabki baho: **6–12 faol soat**. Tashqi kutish bu soatlarg
 | Band | Qism | Aniq qolgan ish | Kimdan/nima kerak |
 | --- | --- | --- | --- |
 | M066 | Balans va komissiya hujjatlari | Paynet Xolis tushumi/komissiya uchun talab etilgan kvitansiya va tushuntirishlarni mutaxassis xulosasiga moslash. | Buxgalter/fiskal mutaxassis xulosasi. Click/Payme birinchi relizga qo‘shilmaydi. |
-| M090 | Moderatsiya va apellyatsiya qabuli | Yashirish/qayta ko‘rsatish va shikoyatni faqat ruxsatli admin bilan yakuniy tekshirish; dalil saqlash. | Qayta ko‘rsatish vakolati admin deb tasdiqlangan; qaror qayta so‘ralmaydi. |
+| M090 | Moderatsiya va apellyatsiya qabuli | Qayta yuborilgan e’londa admin talabini chetlash va apellyatsiyada asl sabab yo‘qolishi tuzatildi ([IR16–IR17](INTERNAL_RELEASE_AUDIT_2026-12-10.md)). Haqiqiy serverdagi egasi hisobi bilan yakuniy qabul qolgan. | Qayta ko‘rsatish vakolati admin deb tasdiqlangan; qaror qayta so‘ralmaydi. |
 | M091 | Yuridik qoralamalar | Admin orqali tahrirlanadigan hujjatlarga haqiqiy rekvizitlar kiritish va yurist tasdig‘ini olish. | Qoralamalar bor; egasi/yurist ko‘rigi, veb havolalar. |
 | M092 | Administrator hisobi va huquqlar | Haqiqiy egasi hisobini va rollar chegarasini serverda tekshirish. | Faqat egasi admin; MFA egasi tomonidan rad etilgan, qayta talab qilinmaydi. |
 | M107 | Kalitlar va kutubxonalar | Joriy CI dependency auditlari va 3 Python/145 Pub paketining lock commitiga mos litsenziya artifactlari tekshirildi ([dalil](CI_RELEASE_CHECKS_2026-12-10.md)). Native/SDK, yuridik qabul va provider kalitlari egaligi/saqlash/almashtirish yakuni alohida qoladi. | Git skan o‘tgan; haqiqiy provider sozlamalari kelgach yakuniy tekshiruv. |

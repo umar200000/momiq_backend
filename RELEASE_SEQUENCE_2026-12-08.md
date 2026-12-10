@@ -1,5 +1,7 @@
 # Momiq — ichki tayyorgarlik, keyin integratsiyalar
 
+**2026-12-10 2-bosqich davomi:** [IR16–IR17](INTERNAL_RELEASE_AUDIT_2026-12-10.md) — M090/M092/M102 moderatsiya ruxsati va M090/M097 apellyatsiya dalili bo‘yicha ikki ichki nuqson tuzatildi. E’lonni qayta yuborish administrator talabini bekor qilmaydi; asl qaror o‘zgarmas tarixdan olinadi. M bandlarining tashqi qabuli alohida qoladi.
+
 **2026-12-10 CI bosqichi:** [CI01–CI07 natijalari va tuzatish](CI_RELEASE_CHECKS_2026-12-10.md). Uch aniq ish shoxi uchun CI ishga tushirildi; backend muhit yo‘li xatosi tuzatilib to‘liq Linux CI qayta o‘tdi. 1- va 3-bosqichlarning ichki dalili yangilandi: 2 800 lokal so‘rov, 100 parallel bron, 6 worker o‘limi va dependency/litsenziya artifactlari. Mobil uchala job, jumladan yangi iOS first-launch/cold-restart success; dalillar bog‘langan hisobotda. Deploy, haqiqiy qurilma va integratsiya qabuli bu natijalardan alohida qoladi.
 
 **2026-12-10 versiyalarni birlashtirish:** [13 konflikt yechimi va uch loyiha moslik dalillari](RELEASE_ALIGNMENT_2026-12-10.md). 13/13 konflikt yopildi, admin SHA yangilandi va uch repo ish shoxi GitHubga push qilindi. Backend 548 pass/12 skip, mobil 931 pass/1 skip + analyze toza, admin 130+4 pass; qo‘shma API shartnomalari o‘tdi. Main/production o‘zgarmadi. Quyidagi 2026-12-08 ko‘rigidagi «13 konflikt ochiq» holati tarixiy; joriy natija yangi hisobotda. Integratsiyalar, jonli bloklangan test va server qabuli alohida qoladi.

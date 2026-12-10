@@ -18,6 +18,57 @@ def approve_sitter(uid):
 
 
 class CatalogTests(unittest.TestCase):
+    def test_resubmitting_hidden_listing_keeps_administrator_restoration_required(self):
+        self.save();self.review()
+        revision=2
+        for decision in ('reject','suspend'):
+            for operation in ('save','edit','pause','archive','remove'):
+                with self.subTest(decision=decision,operation=operation):
+                    with server.db() as con:revision=catalog.revision(con,'abc')
+                    self.review(revision,decision);revision+=1
+                    changed=copy.deepcopy(self.listing)
+                    if operation=='edit':changed['listings'][0]['price']+=100
+                    if operation=='pause':changed['listings'][0]['active']=False
+                    if operation=='remove':changed['listings']=[]
+                    if operation=='archive':
+                        with server.db() as con:catalog.archive(con,'abc','boarding',revision)
+                    else:self.save(changed,revision)
+                    revision+=1
+                    submitted=self.save(revision=revision);revision+=1
+                    self.assertEqual(submitted['moderation']['boarding']['status'],'pending')
+                    with self.assertRaises(catalog.CatalogError) as caught:
+                        with server.db() as con:
+                            catalog.review(con,'abc','boarding',{'decision':'approve','reason':'TEST moderator retry',
+                                'testOnly':True,'_revision':revision},'moderator','local','moderation')
+                    self.assertEqual(caught.exception.status,403)
+                    self.assertTrue(submitted['moderation']['boarding']['requiresAdminApproval'])
+                    self.assertEqual(self.public(),[])
+                    with server.db() as con:self.assertEqual(catalog.revision(con,'abc'),revision)
+                    restored=self.review(revision);revision+=1
+                    self.assertFalse(restored['moderation']['boarding']['requiresAdminApproval'])
+                    self.assertEqual(len(self.public()),1)
+
+    def test_restoration_history_is_service_scoped_and_admin_release_allows_normal_review(self):
+        data=copy.deepcopy(self.listing)
+        data['listings'].append({**data['listings'][0],'type':'personal','capacity':1})
+        self.save(data);self.review(decision='reject')
+        with server.db() as con:
+            con.execute("INSERT INTO audit(actor,action,target,time) VALUES('TEST','listing-reject','legacy non-JSON',?)",(server.now(),))
+        submitted=self.save(data,2)
+        self.assertTrue(submitted['moderation']['boarding']['requiresAdminApproval'])
+        self.assertFalse(submitted['moderation']['personal']['requiresAdminApproval'])
+        with server.db() as con:
+            catalog.review(con,'abc','personal',{'decision':'approve','reason':'TEST unrelated service',
+                           'testOnly':True,'_revision':3},'moderator','local','moderation')
+        self.review(4)
+        data['listings'][0]['price']+=100
+        changed=self.save(data,5)
+        self.assertFalse(changed['moderation']['boarding']['requiresAdminApproval'])
+        with server.db() as con:
+            catalog.review(con,'abc','boarding',{'decision':'approve','reason':'TEST normal later review',
+                           'testOnly':True,'_revision':6},'moderator','local','moderation')
+        self.assertEqual(len(self.public()),2)
+
     def test_service_moderation_is_independent_and_pages_do_not_repeat_sibling_services(self):
         data=copy.deepcopy(self.listing)
         data['listings']=[{**data['listings'][0],'type':kind,'capacity':1 if kind=='personal' else 2} for kind in catalog.SERVICES]

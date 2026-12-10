@@ -162,6 +162,25 @@ class WorkQueueTests(unittest.TestCase):
         self.assertEqual(self.call('moderator','work-queue?kind=listing')['items'],[])
         self.assertEqual(self.call('moderator',target)['assignment']['assignee'],'moderator')
 
+    def test_resubmitted_listing_cannot_be_restored_by_moderator_over_http(self):
+        path='listings/abc/boarding/review'
+        rejected=self.call('moderator',path,{'decision':'reject','reason':'TEST restricted',
+                          'testOnly':True,'_revision':2})
+        submitted=self.req('/api/me/listings','PUT',dict(self.listing,_revision=rejected['_revision']),user='abc')
+        self.assertTrue(submitted['moderation']['boarding']['requiresAdminApproval'])
+        with server.db() as con:
+            before={table:[tuple(r) for r in con.execute('SELECT * FROM '+table)]
+                    for table in ('listing_moderation','listing_revisions','audit','notifications')}
+        body={'decision':'approve','reason':'TEST restore','testOnly':True,'_revision':submitted['_revision']}
+        self.call('moderator',path,body,status=403)
+        with server.db() as con:
+            for table,rows in before.items():
+                self.assertEqual([tuple(r) for r in con.execute('SELECT * FROM '+table)],rows,table)
+        restored=self.call('manager',path,body)
+        self.assertFalse(restored['moderation']['boarding']['requiresAdminApproval'])
+        self.assertEqual(restored['moderation']['boarding']['status'],'approved')
+        self.assertEqual([r['id'] for r in self.req('/api/sitters')['sitters']],['abc:boarding'])
+
     def test_report_decision_closes_work_without_deleting_assignment_history(self):
         chat=self.req('/api/conversations','POST',{'listingId':'abc:boarding'})
         message=self.req('/api/conversations/'+chat['id']+'/messages','POST',{'text':'TEST reported text','requestId':secrets.token_hex(16)},user='abc')

@@ -25,10 +25,14 @@ def context(con, target):
                             status=state.get('status', 'missing'))
             if row:
                 snapshot['decision'] = {'status': row['status'], 'reason': row['reason'], 'decidedAt': row['reviewed_at']}
-            audit = con.execute("SELECT id,target FROM audit WHERE action IN ('listing-approve','listing-reject','listing-suspend') AND CASE WHEN json_valid(target) THEN json_extract(target,'$.id') END=? ORDER BY id DESC LIMIT 1", (identity,)).fetchone()
+            audit = catalog.last_review(con, owner, service)
             if audit:
+                decision = json.loads(audit['target'])
                 event = 'audit:'+str(audit['id'])
-                snapshot['decisionRevision'] = json.loads(audit['target']).get('revision')
+                snapshot['decisionRevision'] = decision.get('revision')
+                snapshot['decision'] = {
+                    'status': {'listing-approve':'approved','listing-reject':'rejected','listing-suspend':'suspended'}[audit['action']],
+                    'reason': decision.get('reason',''), 'decidedAt': audit['time']}
     else:
         row = con.execute('SELECT * FROM booking_reviews WHERE id=?', (int(identity),)).fetchone()
         if row:

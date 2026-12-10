@@ -51,6 +51,23 @@ def account_for(con,uid):
     return json.loads(row['account']),bool(row['blocked'])
 
 
+def last_review(con,uid,service):
+    # Owner edits/archive change the current status, not the staff decision.
+    # Read immutable history so resubmission cannot erase a restoration gate.
+    return con.execute("""SELECT id,action,target,time FROM audit
+        WHERE action IN ('listing-approve','listing-reject','listing-suspend')
+        AND CASE WHEN json_valid(target) THEN json_extract(target,'$.id') END=?
+        ORDER BY id DESC LIMIT 1""",(uid+':'+service,)).fetchone()
+
+
+def requires_admin_approval(con,uid,service,row):
+    decision=last_review(con,uid,service)
+    if decision:return decision['action'] in ('listing-reject','listing-suspend')
+    # Retain the restriction for legacy decisions without a matching audit row.
+    return bool(row and row['status'] in ('rejected','suspended')
+                and row['reviewed_by'] and not row['approved_hash'])
+
+
 def document(con,uid):
     if not con.in_transaction: con.execute('BEGIN')
     account,_=account_for(con,uid)
@@ -62,7 +79,8 @@ def document(con,uid):
         status=row['status'] if row else ('pending' if item['active'] else 'draft')
         if status=='approved' and row['approved_hash']!=fingerprint(account,data['housing'],item): status='pending'
         states[item['type']]={'status':status,'reason':row['reason'] if row else '',
-                              'testOnly':bool(row['test_only']) if row else False}
+                              'testOnly':bool(row['test_only']) if row else False,
+                              'requiresAdminApproval':requires_admin_approval(con,uid,item['type'],row)}
         if row and status in ('rejected','suspended') and row['reason'] and row['reviewed_by']:
             states[item['type']]['appealTarget']={'kind':'listing','id':uid+':'+item['type'],
                                                   'purpose':'appeal','revision':str(revision(con,uid))}
@@ -222,7 +240,7 @@ def review(con,uid,kind,data,actor,environment,role='administrator'):
     item=next((x for x in current['listings'] if x['type']==kind),None)
     if not item: raise CatalogError(404,'E’lon topilmadi')
     if decision=='approve':
-        if current['moderation'].get(kind,{}).get('status') in ('rejected','suspended') and role!='administrator':
+        if current['moderation'].get(kind,{}).get('requiresAdminApproval') and role!='administrator':
             raise CatalogError(403,'E’lonni qayta ko‘rsatishni faqat administrator tasdiqlaydi')
         if blocked or not item['active']: raise CatalogError(409,'Bloklangan yoki nofaol e’lon tasdiqlanmaydi')
         missing=completeness(account,item)
