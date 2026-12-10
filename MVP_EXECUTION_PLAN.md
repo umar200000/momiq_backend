@@ -1,5 +1,7 @@
 # Hozir bajariladigan ishlar — 2026-11-12
 
+**2026-12-11 amaliy navbat:** [lokal preview, besh tekshirilgan ichki qism va IR18](LOCAL_PREVIEW_CHECK_2026-12-11.md). Yangi APK, mavjud baza, native buyurtma/chat/profil/katalog va admin javob mosligi tekshirildi. Katalog filtri bosh sahifa tavsiyalarini bo‘shatishi tuzatilib yangi APKda ikki yo‘l tekshirildi; 40 lokal test va yangi uch jobli mobil CI o‘tdi (936 pass/1 mavjud skip, Android/iOS paket, iOS startup). Quyidagi K01–K12 hisobi tarixiy alohida navbat; u barcha production ishlari tugaganini anglatmaydi.
+
 **2026-12-10 keyingi ichki navbat:** [IR16–IR17](INTERNAL_RELEASE_AUDIT_2026-12-10.md) — qayta yuborilgan e’londa administrator talabi va apellyatsiyada asl qaror dalili tuzatildi. Server va panel sinovlari, mobil moslik hamda to‘liq/CI holati shu hisobotda. Integratsiyalar va bloklangan ishlar ochilmadi.
 
 **2026-12-10 davom:** [CI01–CI07 tekshiruvlari](CI_RELEASE_CHECKS_2026-12-10.md) joriy ish shoxlarining dalili. Backend CI’dagi admin katalogi yo‘li tuzatilib Linux sinovlari o‘tdi; admin CI ham o‘tdi. Mobil test, Android/iOS paketlar va iOS first-launch/cold-restart ham success. Ichki navbatda 2 800 so‘rovli lokal yuklama, 100 parallel bronning jurnal yaxlitligi hamda CI kutubxona litsenziya artifactlari tekshirildi. Ota M bandlar yakuniy server/qurilma/provayder qabulisiz yopilmadi; bloklangan va keyinga qoldirilgan ishlar o‘z holida.
@@ -66,7 +68,7 @@ Bu hujjat eski “37 joriy band” navbati o‘rniga ishlatiladi. 37 — product
 
 “Tayyor” — mavjud kod va lokal avtomatik tekshiruvlar bo‘yicha; haqiqiy qurilma/server/production qabuli degani emas. “Keyinga” — hozirgi ko‘rsatma bo‘yicha integratsiya, muhit, kirish, biznes qarori, signing yoki bloklangan sinovga bog‘liq qism. Bunda ilgari yozilgan kod bekor bo‘lmaydi. Barcha mavjud bo‘lishi mumkin bo‘lgan xatolar yo‘q degan kafolat berilmaydi: yangi tasdiqlangan nuqson bo‘lsa dalil bilan alohida qo‘shiladi, navbat jimgina kengaytirilmaydi.
 
-## Aniq bajarish navbati
+## K01–K12 javob tekshiruvlari — 2026-11-12 tarixiy navbati
 
 **Hozir ochiq: 0. Bajarilgan: 12.** Har vazifaning yopish sharti: bo‘sh/noto‘g‘ri tasdiq muvaffaqiyat hisoblanmaydi; obyekt, qaror va versiya qaytaradigan APIlarda ular yuborilgan so‘rovga solishtiriladi; qoralama yoki ayni retry saqlanadi; to‘g‘ri server javobi o‘tadi. O‘zgarish tegishli regressiya va server response-contract dalili bilan tekshiriladi.
 

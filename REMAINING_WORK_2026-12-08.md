@@ -1,5 +1,7 @@
 # Momiq — qolgan ishlarning yagona ro‘yxati va muddat bahosi
 
+**2026-12-11 lokal qadamlar:** [oxirgi APK va amalda ko‘rilgan ekranlar](LOCAL_PREVIEW_CHECK_2026-12-11.md). Mavjud baza saqlandi, backend/admin va emulator yangilandi; ikki buyurtma admin javobiga mos, chat/profil/hayvon/katalog navigatsiyasi ko‘rildi. 54 ochiq katak / 53 yakuniy qabulni kutadigan band hisobi o‘zgarmadi.
+
 **2026-12-10 ichki oqimlar davomi:** [IR16–IR17 moderatsiya va apellyatsiya tuzatishlari](INTERNAL_RELEASE_AUDIT_2026-12-10.md). Yangi M band qo‘shilmadi; ota bandlarni ichki tuzatish bilan to‘liq yopish da’vo qilinmaydi.
 
 **2026-12-10 hosted CI yangilanishi:** [CI01–CI07, topilgan xato va ichki dalillar](CI_RELEASE_CHECKS_2026-12-10.md). Quyidagi eski lokal test sonlari tarixiy; yangi Linux CI, mobil paketlar va startupning joriy holati shu hisobotda. M007/M099 yuklama, M105/M130 uzilish hamda M107 litsenziya tekshiruvlarining ichki qismlari yangilandi. Ota bandlar soni o‘zgarmadi: 54 ochiq katakdan 53 tasi qabulni kutadi, M114 waived.

@@ -1,5 +1,7 @@
 # Momiq — ichki tayyorgarlik, keyin integratsiyalar
 
+**2026-12-11 lokal qabul va IR18:** [oxirgi paket ko‘rigi va katalogdan qaytish tuzatishi](LOCAL_PREVIEW_CHECK_2026-12-11.md). Baza saqlandi, backend/admin/API mosligi tekshirildi; native yurishda topilgan filtrning bosh sahifaga o‘tib qolishi tuzatilib yangi APKda ikki qaytish yo‘li sinovdan o‘tdi. Yangi mobil CI holati hisobotda alohida yuritiladi. Integratsiyalar va bloklangan qabul o‘z holida.
+
 **2026-12-10 2-bosqich davomi:** [IR16–IR17](INTERNAL_RELEASE_AUDIT_2026-12-10.md) — M090/M092/M102 moderatsiya ruxsati va M090/M097 apellyatsiya dalili bo‘yicha ikki ichki nuqson tuzatildi. E’lonni qayta yuborish administrator talabini bekor qilmaydi; asl qaror o‘zgarmas tarixdan olinadi. M bandlarining tashqi qabuli alohida qoladi.
 
 **2026-12-10 CI bosqichi:** [CI01–CI07 natijalari va tuzatish](CI_RELEASE_CHECKS_2026-12-10.md). Uch aniq ish shoxi uchun CI ishga tushirildi; backend muhit yo‘li xatosi tuzatilib to‘liq Linux CI qayta o‘tdi. 1- va 3-bosqichlarning ichki dalili yangilandi: 2 800 lokal so‘rov, 100 parallel bron, 6 worker o‘limi va dependency/litsenziya artifactlari. Mobil uchala job, jumladan yangi iOS first-launch/cold-restart success; dalillar bog‘langan hisobotda. Deploy, haqiqiy qurilma va integratsiya qabuli bu natijalardan alohida qoladi.

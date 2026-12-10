@@ -1,5 +1,7 @@
 **Momiq productionga tayyorlash vazifalari**
 
+**2026-12-11 lokal qabul va IR18:** [oxirgi APK, saqlangan baza va katalogdan qaytish tuzatishi](LOCAL_PREVIEW_CHECK_2026-12-11.md). Backend/admin ishga tushirildi, yangi APKda ekranlar tekshirildi; katalog filtri bosh sahifa tavsiyalarini bo‘shatishi topilib tuzatildi. Faqat dalili bor ichki qismlar belgilanadi; 85 yopiq / 54 ochiq ota katak o‘zgarmadi.
+
 **2026-12-10 CI’dan keyingi davom:** [IR16–IR17 ichki moderatsiya tuzatishlari](INTERNAL_RELEASE_AUDIT_2026-12-10.md). Enaga rad/to‘xtatilgan e’lonni qayta yuborib moderator orqali qayta ko‘rsatishi va apellyatsiyada asl qaror sababi yo‘qolishi tuzatildi. Faqat dalili bor ichki qismlar belgilanadi; haqiqiy server/egasi roli qabuli va bloklangan bandlar yopilmaydi.
 
 **2026-12-10 hosted CI va ichki tekshiruvlar:** [joriy CI01–CI07 natijalari](CI_RELEASE_CHECKS_2026-12-10.md). Backend CI admin yo‘li tuzatildi; Linuxda 560/560 test, 2 workerli parallel bron va 6 worker o‘limidan tiklanish o‘tdi. Admin 130+4 test o‘tdi. Mobil test, Android/iOS build va iOS first-launch/cold-restart ham success; aniq manbalar bog‘langan hisobotda. M007/M099 uchun 2 800 lokal so‘rov, M107 uchun 3 Python/145 Pub litsenziya yozuvi tekshirildi. Faqat ichki qismlar qayd etildi; 139 ota bandning 85 yopiq / 54 ochiq katagi o‘zgarmadi (M114 waived). Integratsiyalar va bloklangan ishlar ochilmadi.
