@@ -33,7 +33,7 @@ Bu qayd oldingi kutish sabablarini yangilaydi. Oldingi “hozir 0 kod vazifasi�
 ## Ushbu javoblardan ochilgan aniq ishlar
 
 - [x] D01 — 25 javobni qayd qilish; MFA, CDN/object storage va alohida backupdan voz kechishni “bajarildi”dan ajratish.
-- [x] D02 — M090 sharh va cheklangan e’lonni qayta ko‘rsatish faqat administratorga tegishli; backend va UI regressiya testlari.
+- [x] D02 — M090 sharh va cheklangan e’lonni qayta ko‘rsatish faqat administratorga tegishli; backend va UI regressiya testlari. 2026-12-10 da qayta yuborilgan e’lon orqali chetlash va apellyatsiyada asl sabab ko‘rinishi bo‘yicha ikki qo‘shimcha nuqson tuzatildi: [IR16–IR17](INTERNAL_RELEASE_AUDIT_2026-12-10.md).
 - [x] D03 — M091 admin-only rekvizit va 5 qoralama muharriri: yangi versiya, eski versiyani o‘zgartirmaslik, audit, stale konflikt, qoralamani saqlab qolish va matn ko‘rinishida preview. Schema 30.
 - [x] D04 — M007/M117 support jadvalini mobil ekran va qoralamalarda uch tilda/tegishli matnda ko‘rsatish; umumiy 3 ish kuni maxsus 48 soatlik nizoni almashtirmaydi.
 - [ ] D05 — M097/M108 ikki yillik audit/dalil retentionni kategoriyalar va saqlash boshlanish sanasi bilan amalga oshirish; majburiy saqlash istisnolarini yurist bilan tekshirish. Mavjud yozuvlarni hozir o‘chirmaslik.

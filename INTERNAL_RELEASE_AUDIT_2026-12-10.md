@@ -2,6 +2,8 @@
 
 Qamrov: M090/M092/M102 moderatsiya ruxsatlari va M090/M097 apellyatsiya dalili. Barcha amaliy so‘rovlar vaqtinchalik lokal TEST bazalarida bajarildi. Ishlayotgan 8081 bazasi, integratsiyalar, server konsoli va bloklangan jonli M055 ochilmadi.
 
+Tekshiriladigan manbalar: backend `2dacb73d4c4a1183bcf21c4bfbec27f909709bf1`, admin `15d9ca0ed8cc705b1feefbfeeb8b68d1c9d840f5`. O‘zgarmagan ilova `c5f5544f6c642f1e485329aa7df8d31d82bfd9c2`; mobil paket qayta yig‘ilmadi, tegishli mavjud testlar bajarildi. Hammasi `codex/reconcile-release-20261210` ish shoxida; `main` va production o‘zgarmadi. Keyingi hisobot commiti dastur kodini almashtirmaydi.
+
 ## IR16 — e’lonni qayta yuborish orqali admin talabini chetlab o‘tish
 
 - [x] Eski xatti-harakat testda qayta hosil qilindi: moderator rad etgan e’lonni enaga yana saqlasa `pending` holati paydo bo‘lib, moderatorning tasdiqlashi muvaffaqiyatli o‘tgan. Avvalgi tekshiruv faqat joriy `rejected/suspended` holatini ko‘rgan.
@@ -28,8 +30,10 @@ Dalillar: `.local/dec10-appeal-red.log`; `test_appeal_resolutions.py`, `test_sup
 - [x] O‘zgarmagan mobil kod: listing server/store/session/UI to‘plamida 19 test o‘tdi. Dastlab ikki test fayli nomi noto‘g‘ri berilgan run tuzatildi; bu ilova xatosi yoki muvaffaqiyatli run sifatida sanalmaydi.
 - [x] Backend to‘liq lokal to‘plami: 564 test, **552 pass / 12 mavjud platforma skip / 0 xato**, 393,121 s. Dalil: `.local/dec10-internal-full.log`.
 - [x] Yangilangan admin `15d9ca0ed8cc705b1feefbfeeb8b68d1c9d840f5` uchun [GitHub CI 48620406226](https://github.com/umar200000/momiq_admin/actions/runs/48620406226) success, deploy skipped. Backend pin aynan shu commitga yangilandi; contractVersion 1 tekshirildi.
-- [ ] Yangilangan backend commitining Linux CI qabuli.
+- [x] Backend `2dacb73` uchun [GitHub CI 48620916247](https://github.com/umar200000/momiq_backend/actions/runs/48620916247) success: **564/564 test, 0 skip**, 148,742 s; yangi admin SHA tekshiruvi, sintetik HTTP yuklama, 100 parallel bron (bevosita va 2 Gunicorn worker), Nginx TLS/origin/limit tekshiruvlari va 6 worker o‘limidan keyingi moliyaviy retry/jurnal tekshiruvi o‘tdi. Deploy skipped.
 
 ## Chegara va keyingi qabul
 
 IR16–IR17 aniq ichki kamchiliklar; yangi M bandlari emas. M090/M092/M097/M102 haqiqiy server va egasi hisobidagi yakuniy qabulni kutadi. Master ro‘yxatdagi 85 yopiq / 54 ochiq katak (M114 waived) o‘zgarmaydi. Provayder, jismoniy qurilma, yuridik/tozalash va bloklangan qabul shartlari shu testlar bilan yopilmaydi.
+
+Shu ko‘rikda topilgan ikki ichki nuqson tekshirilib yopildi. Keyingi yakuniy qabulning server/egasi hisobi, haqiqiy qurilma, provider yoki huquqiy qarorga bog‘liq qismlari ochilmadi. Bu barcha kelajak holatlarda xato qolmagan degani emas. Ishlayotgan lokal preview yoki emulatordagi paket avtomatik yangilanmadi; tekshirilgan manbalar GitHub ish shoxida saqlandi.

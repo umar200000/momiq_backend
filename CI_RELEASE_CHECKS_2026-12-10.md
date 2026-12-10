@@ -1,5 +1,7 @@
 # CI va ichki yuklama tekshiruvlari — 2026-12-10
 
+Keyingi kod o‘zgarishlari uchun [IR16–IR17 va yangi backend/admin CI qabuli](INTERNAL_RELEASE_AUDIT_2026-12-10.md) mavjud. Quyidagi aniq SHA, mobil paketlar va yuklama artifactlari ushbu dastlabki CI bosqichiga tegishli; keyingi commitlar natijasi bilan aralashtirilmaydi.
+
 ## Aniq manbalar
 
 Tekshiruvlar `workflow_dispatch` orqali `codex/reconcile-release-20261210` shoxida ishga tushirildi. `main` o‘zgarmadi; backend/admin deploy sharti bu shoxda yolg‘on. Provayder integratsiyalari, server konsoli va bloklangan jonli M055 ishlatilmadi.
