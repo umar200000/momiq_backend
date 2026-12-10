@@ -30,6 +30,11 @@ def populate(directory):
             wallet.post_entry(con, uid, 100000000, 'topup', SCENARIO + ':' + service, 'TEST fixture',
                               'TEST synthetic opening balance; no payment received')
             con.commit()
+            application = catalog.sitter_applications.state(con, uid)
+            con.commit()
+            catalog.sitter_applications.decide(con, uid, {'revision': application['revision'],
+                'profileHash': application['profileHash'], 'decision': 'approve',
+                'reason': 'TEST synthetic profile reviewed; not MyID'}, 'TEST fixture')
             catalog.review(con, uid, service, {'decision': 'approve', 'reason': 'TEST MVP; not MyID',
                            'testOnly': True, '_revision': catalog.revision(con, uid)}, 'TEST fixture', 'local')
             con.commit()

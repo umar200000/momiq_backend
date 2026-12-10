@@ -252,6 +252,9 @@ MIGRATIONS = (
         "CREATE TRIGGER legal_versions_no_delete BEFORE DELETE ON legal_document_versions BEGIN SELECT RAISE(ABORT,'Legal history is immutable'); END",
         "CREATE TRIGGER legal_versions_no_replace BEFORE INSERT ON legal_document_versions WHEN EXISTS(SELECT 1 FROM legal_document_versions WHERE version=NEW.version) BEGIN SELECT RAISE(ABORT,'Legal history is immutable'); END",
     )),
+    (31, 'admin approval of sitter profiles before listing creation', (
+        "CREATE TABLE sitter_applications(user_id TEXT PRIMARY KEY REFERENCES users(id),status TEXT NOT NULL CHECK(status IN ('draft','pending','approved','rejected')),profile_hash TEXT NOT NULL,revision INTEGER NOT NULL CHECK(revision>=0),reason TEXT NOT NULL,updated TEXT NOT NULL)",
+    )),
 )
 
 

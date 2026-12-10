@@ -10,7 +10,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-from release_pair import ASSETS
+from release_pair import ASSETS, page_assets
 from deployment_health import MOBILE_FEATURES
 from migrations import MIGRATIONS
 
@@ -136,17 +136,32 @@ def check(api_url, admin_url, revision, mode, admin_dir=None, *, mobile_release=
     if api_url != admin_url:
         fetch('public-admin-boundary', api_url, '/api/admin/users', status=404, json_body=False)
         fetch('admin-client-boundary', admin_url, '/api/me', status=404, json_body=False)
-    for asset in ASSETS:
+    assets=list(ASSETS)
+    for asset in assets:
         raw, headers = fetch('admin-' + asset, admin_url,
                              '/admin/' if asset == 'index.html' else '/admin/' + asset, json_body=False)
         if not raw or "frame-ancestors 'none'" not in headers.get('Content-Security-Policy', ''):
             raise SmokeFailure('Missing admin asset or security policy: ' + asset)
+        if asset=='index.html':
+            try:
+                dependencies=page_assets(raw.decode('utf-8'))
+            except (ValueError,UnicodeError):
+                raise SmokeFailure('Invalid admin page dependencies') from None
+            assets.extend(name for name in dependencies if name not in assets)
         if admin_dir is not None:
             root = Path(admin_dir).resolve()
             expected = root / asset
             if not expected.resolve().is_relative_to(root):
                 raise SmokeFailure('Admin asset escapes its release directory')
-            if hashlib.sha256(raw).digest() != hashlib.sha256(expected.read_bytes()).digest():
+            expected_bytes = expected.read_bytes()
+            if asset == 'index.html':
+                digest = hashlib.sha256()
+                for bundled in sorted(root.iterdir()):
+                    if bundled.suffix in ('.js', '.css', '.html') and bundled.is_file():
+                        digest.update(bundled.name.encode())
+                        digest.update(bundled.read_bytes())
+                expected_bytes = expected_bytes.replace(b'__ADMIN_BUILD__', digest.hexdigest()[:16].encode())
+            if hashlib.sha256(raw).digest() != hashlib.sha256(expected_bytes).digest():
                 raise SmokeFailure('Served admin asset mismatch: ' + asset)
     return {'ok': True, 'releaseSha': revision, 'mode': mode, 'schemaVersion': ready['schemaVersion'],
             'mobileReleaseChecked':mobile_release, 'adminBytesVerified': admin_dir is not None, 'checks': checks}

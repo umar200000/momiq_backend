@@ -3,6 +3,7 @@ import hashlib
 import json
 import notifications
 import sitter_availability
+import sitter_applications
 from datetime import datetime, timezone
 from wallet import MINIMUM_BALANCE_MINOR
 from media_validation import public_photo
@@ -65,13 +66,18 @@ def document(con,uid):
         if row and status in ('rejected','suspended') and row['reason'] and row['reviewed_by']:
             states[item['type']]['appealTarget']={'kind':'listing','id':uid+':'+item['type'],
                                                   'purpose':'appeal','revision':str(revision(con,uid))}
-    return dict(data,_revision=revision(con,uid),moderation=states)
+    return dict(data,_revision=revision(con,uid),moderation=states,
+                sitterApplication=sitter_applications.state(con,uid,account))
 
 
 def save(con,uid,data,expected):
     con.execute('BEGIN IMMEDIATE')
     account,blocked=account_for(con,uid)
     if blocked or not account.get('sitterProfile'): raise CatalogError(403,'Avval enaga profilini to‘ldiring')
+    if data['listings']:
+        sitter_applications.require_approved(con,uid,account)
+    if data['housing'] != account['sitterProfile'].get('housing','apartment'):
+        raise CatalogError(409,'Uy turi profilga mos emas. Profil va e’lonlarni yangilang.')
     protect_commitments(con,uid,data)
     claim(con,uid,expected)
     existing={r['service']:r for r in con.execute('SELECT * FROM listing_moderation WHERE user_id=?',(uid,))}
@@ -124,19 +130,37 @@ def protect_commitments(con,uid,data):
 
 
 def invalidate_profile(con,uid,before,after):
+    sitter_applications.sync(con,uid,before,after)
     old_sitter=before.get('sitterProfile') or {};new_sitter=after.get('sitterProfile') or {}
     if old_sitter.get('housing')!=new_sitter.get('housing') or (old_sitter and not new_sitter):
         obligations=outstanding_care(con,uid)
         if obligations and (not new_sitter or any(b['service']!='homeVisit' for b in obligations)):
             raise CatalogError(409,'Qabul qilingan parvarish davomida enaga profili yoki uy turini almashtirib bo‘lmaydi')
-    if public_inputs(before)==public_inputs(after): return
+    # Housing belongs to the reviewed profile. Keep existing listing drafts in
+    # sync atomically; apartment boarding may only retain one animal capacity.
+    housing_synced = False
+    raw = con.execute('SELECT data FROM listings WHERE user_id=?',(uid,)).fetchone()
+    if raw and new_sitter:
+        data = json.loads(raw[0])
+        housing = new_sitter.get('housing','apartment')
+        if data['housing'] != housing:
+            data['housing'] = housing
+            if housing == 'apartment':
+                for item in data['listings']:
+                    if item['type'] == 'boarding' and item.get('capacity',0) > 1:
+                        item['capacity'] = 1
+            protect_commitments(con,uid,data)
+            con.execute('UPDATE listings SET data=?,updated=? WHERE user_id=?',
+                        (json.dumps(data),now(),uid))
+            housing_synced = True
+    if public_inputs(before)==public_inputs(after) and not housing_synced: return
     def reviewed_fields(value):
         result = public_inputs(value)
         if result['sitterProfile'] is not None:
             result['sitterProfile'] = {k:v for k,v in result['sitterProfile'].items()
                                       if k not in ('schedule','closedDates')}
         return result
-    if reviewed_fields(before)==reviewed_fields(after):
+    if reviewed_fields(before)==reviewed_fields(after) and not housing_synced:
         # Keep the existing hash format (no migration/reapproval of all users).
         # Rebase only a still-valid approval, never revive a stale/rejected one.
         raw = con.execute('SELECT data FROM listings WHERE user_id=?',(uid,)).fetchone()
@@ -203,6 +227,9 @@ def review(con,uid,kind,data,actor,environment,role='administrator'):
         if blocked or not item['active']: raise CatalogError(409,'Bloklangan yoki nofaol e’lon tasdiqlanmaydi')
         missing=completeness(account,item)
         if missing: raise CatalogError(409,'Profilni to‘ldiring: '+', '.join(missing))
+        sitter_applications.require_approved(con,uid,account)
+        if current['housing'] != account['sitterProfile'].get('housing','apartment'):
+            raise CatalogError(409,'Uy turi profilga mos emas. Profilni qayta saqlang.')
         # MyID is intentionally deferred. Never label a manual/test approval verified.
         if environment=='production' or not test_only:
             raise CatalogError(409,'MyID integratsiyasi hali tayyor emas. Faqat test muhitida test e’lon tasdiqlanadi.')
@@ -277,11 +304,12 @@ def iter_profiles(con,environment,*,interval=None,after='',owner=None,service=No
     # Read in the moderation primary-key order. Reputation stays in the same
     # read snapshot without one additional Python/SQLite call per listing.
     rows=con.execute("""SELECT u.id,u.account,l.data,m.service moderated_service,
-        m.approved_hash,m.public_media,m.test_only,
+        m.approved_hash,m.public_media,m.test_only,sa.profile_hash sitter_profile_hash,
         (SELECT json_array(COUNT(*),COALESCE(SUM(stars),0)) FROM booking_reviews r
          WHERE r.sitter_id=m.user_id AND r.service=m.service
          AND r.hidden=0 AND r.withdrawn=0 AND r.test_only=0) review_totals
         FROM listing_moderation m JOIN users u ON u.id=m.user_id
+        JOIN sitter_applications sa ON sa.user_id=u.id AND sa.status='approved'
         JOIN listings l ON l.user_id=m.user_id JOIN wallet_accounts w ON w.user_id=m.user_id
         WHERE (m.user_id,m.service)>(?,?) AND m.status='approved' AND u.blocked=0
         AND w.balance_minor>=?
@@ -289,6 +317,8 @@ def iter_profiles(con,environment,*,interval=None,after='',owner=None,service=No
         +owner_clause+service_clause+favorite_clause+listing_clause+' ORDER BY m.user_id,m.service',args)
     for row in rows:
         account=json.loads(row['account']);data=json.loads(row['data'])
+        if row['sitter_profile_hash']!=sitter_applications.fingerprint(account): continue
+        if data['housing']!=(account.get('sitterProfile') or {}).get('housing','apartment'): continue
         if interval and sitter_availability.reason(account,*interval): continue
         profile=account.get('profile') or {};sitter=account.get('sitterProfile') or {}
         for item in sorted(data['listings'],key=lambda value:value['type']):

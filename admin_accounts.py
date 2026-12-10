@@ -44,7 +44,7 @@ def filters(params, kind):
         raise ValueError('Index query is invalid')
     selected={key:params.get(key,[default])[0] for key,default in [('q',''),('status','all'),('role','all'),('service','all')]}
     selected['q']=selected['q'].strip().casefold()
-    statuses=('all','active','blocked') if kind=='users' else ('all','draft','pending','approved','rejected','suspended','archived')
+    statuses=(('all','active','blocked','pending','approved','rejected','draft') if selected['role']=='sitter' else ('all','active','blocked')) if kind=='users' else ('all','draft','pending','approved','rejected','suspended','archived')
     if (len(selected['q'])>100 or selected['status'] not in statuses or selected['role'] not in ('all','customer','sitter')
             or selected['service'] not in ('all',*catalog.SERVICES)
             or (kind=='users' and selected['service']!='all') or (kind=='listings' and selected['role']!='all')):
@@ -76,17 +76,22 @@ def index(con, kind, params):
         con.execute('BEGIN')
     result=[]
     if kind=='users':
-        query = 'SELECT u.* FROM users u WHERE u.id>?'
+        query = 'SELECT u.*,a.status application_status,a.profile_hash,a.revision application_revision,a.reason application_reason FROM users u LEFT JOIN sitter_applications a ON a.user_id=u.id WHERE u.id>?'
         args = [after]
         if selected['role']!='all':
             query += ' AND EXISTS(SELECT 1 FROM user_roles WHERE user_id=u.id AND role=?)'
             args.append(selected['role'])
-        if selected['status']!='all':
+        if selected['status'] in ('active','blocked'):
             query += ' AND u.blocked<>0' if selected['status']=='blocked' else ' AND u.blocked=0'
         for row in con.execute(query+' ORDER BY u.id',args):
             account=json.loads(row['account']);profile=account.get('profile') or {}
+            review=None if row['application_status'] is None else {'status':row['application_status'],'profile_hash':row['profile_hash'],'revision':row['application_revision'],'reason':row['application_reason']}
+            application=catalog.sitter_applications.describe(account,review)
+            if selected['status'] in ('pending','approved','rejected','draft'):
+                if application['status']!=selected['status']:continue
             if selected['q'] not in ' '.join([row['id'],row['phone'],profile.get('first',''),profile.get('last','')]).casefold():continue
             result.append({'id':row['id'],'phone':row['phone'],'blocked':bool(row['blocked']),'created':row['created'],'roles':[],'_summary':True,
+                           'sitterApplication':{'status':application['status']},
                            'account':{'profile':{'first':profile.get('first',''),'last':profile.get('last',''),'photo':None}}})
             if len(result)>20:break
     else:

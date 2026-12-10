@@ -60,7 +60,8 @@ class DeploySmokeTests(unittest.TestCase):
                                       'NO_PROXY': '', 'no_proxy': ''}):
             result = self.check(admin_dir=server.ADMIN)
         self.assertTrue(result['ok']); self.assertTrue(result['adminBytesVerified'])
-        self.assertEqual(len(result['checks']), 27)
+        self.assertGreaterEqual(len(result['checks']), 27)
+        self.assertEqual(len({c['check'] for c in result['checks']}),len(result['checks']))
         self.assertEqual(set(method for method, _ in self.requests), {'GET'})
         with server.db() as con: self.assertEqual('\n'.join(con.iterdump()), before)
         text = json.dumps(result)
@@ -78,6 +79,38 @@ class DeploySmokeTests(unittest.TestCase):
         with patch.object(server, 'ENVIRONMENT', 'staging'), patch.object(server, 'DEV_LOGIN', True):
             with self.assertRaisesRegex(deploy_smoke.SmokeFailure, 'test login'):
                 deploy_smoke.check(self.url, self.url, 'a' * 40, 'staging')
+
+    def test_page_dependency_missing_from_http_fails_even_without_local_assets(self):
+        self.responses['/admin/']=(200,b'<script src="/admin/view_state.js" defer></script>',
+            {'Content-Type':'text/html','X-Content-Type-Options':'nosniff',
+             'Content-Security-Policy':"frame-ancestors 'none'"})
+        self.responses['/admin/view_state.js']=(404,b'',{})
+        with self.assertRaisesRegex(deploy_smoke.SmokeFailure,'admin-view_state.js'):
+            self.check()
+
+    def test_invalid_page_dependency_never_requests_an_external_origin(self):
+        self.responses['/admin/']=(200,b'<script src="https://example.com/private.js"></script>',
+            {'Content-Type':'text/html','X-Content-Type-Options':'nosniff',
+             'Content-Security-Policy':"frame-ancestors 'none'"})
+        with self.assertRaisesRegex(deploy_smoke.SmokeFailure,'page dependencies'):
+            self.check()
+        self.assertEqual(self.requests[-1],('GET','/admin/'))
+
+    def test_extra_script_bytes_must_match_the_candidate_not_just_return_200(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            headers={'Content-Type':'text/javascript','X-Content-Type-Options':'nosniff',
+                     'Content-Security-Policy':"frame-ancestors 'none'"}
+            for name in (*deploy_smoke.ASSETS,'view_state.js'):
+                raw=b'/* candidate */'
+                if name=='index.html':raw=b'<script src="/admin/view_state.js"></script>'
+                (root/name).write_bytes(raw)
+                path='/admin/' if name=='index.html' else '/admin/'+name
+                self.responses[path]=(200,raw,headers)
+            self.assertTrue(self.check(admin_dir=root)['adminBytesVerified'])
+            self.responses['/admin/view_state.js']=(200,b'/* old */',headers)
+            with self.assertRaisesRegex(deploy_smoke.SmokeFailure,'asset mismatch: view_state.js'):
+                self.check(admin_dir=root)
 
     def test_release_smoke_refuses_old_schema_or_missing_mobile_features(self):
         headers={'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}
@@ -185,7 +218,8 @@ class DeploySmokeTests(unittest.TestCase):
             self.boundaries[admin.server_port] = {'/api/me'}
             admin_url = 'http://127.0.0.1:' + str(admin.server_port)
             result = deploy_smoke.check(self.url, admin_url, 'a' * 40, 'test', server.ADMIN)
-            self.assertEqual(len(result['checks']), 29)
+            self.assertTrue({'public-admin-boundary','admin-client-boundary'}.issubset(
+                {c['check'] for c in result['checks']}))
             self.boundaries[admin.server_port].clear()
             with self.assertRaisesRegex(deploy_smoke.SmokeFailure, 'admin-client-boundary'):
                 deploy_smoke.check(self.url, admin_url, 'a' * 40, 'test')

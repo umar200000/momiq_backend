@@ -35,6 +35,23 @@ class BookingHttpTests(unittest.TestCase):
     def book(self):
         return self.req('/api/bookings','POST',{'quoteId':self.quote()['id'],'requestId':secrets.token_hex(16)})
 
+    def test_action_rejection_is_correlated_and_never_overrides_a_committed_key(self):
+        b = self.book(); path = '/api/bookings/' + b['id']
+        key = secrets.token_hex(16)
+        accepted = self.req(path+'/accept', 'POST', {'revision':0,'requestId':key}, user='abc')
+        rejected_key = secrets.token_hex(16)
+        rejected = self.req(path+'/start','POST',{'revision':1,'requestId':rejected_key},status=409)
+        self.assertEqual(rejected['rejectedAction'],{'bookingId':b['id'],'action':'start','requestId':rejected_key})
+        with server.db() as con:
+            self.assertIsNone(con.execute('SELECT 1 FROM booking_requests WHERE request_id=?',(rejected_key,)).fetchone())
+            self.assertEqual(con.execute('SELECT revision,status FROM bookings WHERE id=?',(b['id'],)).fetchone()[:],(1,'accepted'))
+        # A changed retry colliding with a previously committed command cannot
+        # tell the client that the earlier command did not happen.
+        collision = self.req(path+'/cancel','POST',{'revision':1,'requestId':key,'reason':'TEST'},user='abc',status=409)
+        self.assertNotIn('rejectedAction',collision)
+        replay = self.req(path+'/accept','POST',{'revision':0,'requestId':key},user='abc')
+        self.assertEqual(replay,accepted)
+
     def test_booking_reads_release_database_before_sending_http_response(self):
         quote = self.quote(petPassports={'owned': fixture_image()})
         booking = self.req('/api/bookings', 'POST', {'quoteId': quote['id'], 'requestId': secrets.token_hex(16)})

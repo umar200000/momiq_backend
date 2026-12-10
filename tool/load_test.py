@@ -56,6 +56,12 @@ def seed(server,catalog,accounts,active):
             {'type':kind,'pets':['cat','dog'] if kind=='homeVisit' else [pet],
              'price':50000,'capacity':3 if kind=='boarding' else None,'active':True,'location':location}
             for kind in services]})
+        with server.db() as con:
+            application=catalog.sitter_applications.state(con,uid)
+            con.commit()
+            catalog.sitter_applications.decide(con,uid,{'revision':application['revision'],
+                'profileHash':application['profileHash'],'decision':'approve',
+                'reason':'SYNTHETIC LOAD ONLY'},'TEST fixture')
         with server.db() as con:catalog.save(con,uid,data,0)
         for service in services:
             with server.db() as con:

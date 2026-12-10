@@ -114,8 +114,23 @@ def route(handler, con, user, path, environment, data_root, *, area=None):
     identity, action = match.groups()
     if action and handler.command == 'POST':
         data = body(handler, ['revision', 'requestId', 'reason'])
-        result = engine.act(con, user, identity, action, data.get('revision'), data.get('requestId'),
-                            reason=data.get('reason', ''), environment=environment, now=now, area=area)
+        try:
+            result = engine.act(con, user, identity, action, data.get('revision'), data.get('requestId'),
+                                reason=data.get('reason', ''), environment=environment, now=now, area=area)
+        except engine.BookingError as error:
+            # Only attest rejection when this transaction has not observed a
+            # committed command with this key. Unknown/previous attempts retain
+            # their retry protection on the client.
+            key = data.get('requestId')
+            rejected = (con.in_transaction and isinstance(key, str) and
+                        not con.execute('SELECT 1 FROM booking_requests WHERE actor=? AND request_id=?', (user, key)).fetchone())
+            con.rollback()
+            if rejected and 400 <= error.status < 500:
+                handler.reply(error.status, {'error': error.message, 'rejectedAction': {
+                    'bookingId': identity, 'action': action, 'requestId': key,
+                }})
+                return True
+            raise
         if action in ('accept', 'reject', 'cancel'):
             # The engine verified the actor and fingerprint (also on replay).
             # A deadline crossing records expiry instead of the requested action.

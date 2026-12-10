@@ -196,9 +196,12 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(next(u for u in users if u['id']==uid)['roles'],['sitter'])
         payload = {'housing':'house','listings':[{'type':'boarding','pets':['cat'],'price':100000,'capacity':2,'location':{'lat':41.3,'lon':69.2,'address':'Test address'},'active':True}]}
         self.req('/api/me/listings','PUT',payload,token=token,expected=403)
-        account=login['account'];account['profile'].update(first='Sitter',last='Test')
-        account['sitterProfile']={'years':1,'about':'','homePhotos':[],'housing':'house'}
-        self.req('/api/me','PUT',account,token=token)
+        account=login['account'];account['profile'].update(first='Sitter',last='Test',photo=fixture_image())
+        account['sitterProfile']={'years':1,'about':'TEST sitter','homePhotos':[],'housing':'house'}
+        saved_profile=self.req('/api/me','PUT',account,token=token)['account']
+        self.req('/api/me/listings','PUT',payload,token=token,expected=403)
+        application=saved_profile['sitterApplication']
+        self.req('/api/admin/users/'+uid+'/sitter-review','POST',{**{k:application[k] for k in ('revision','profileHash')},'decision':'approve','reason':'TEST reviewed profile'},admin=True)
         self.req('/api/me/listings','PUT',payload,token=token,expected=428)
         payload['_revision']=0
         saved=self.req('/api/me/listings','PUT',payload,token=token)
@@ -920,7 +923,7 @@ class ApiTests(unittest.TestCase):
         account['support']=[{'id':'support1','text':'Yordam kerak'}]
         self.req('/api/me','PUT',account,token=a['token'])
         again=self.login('998907777777')
-        self.assertEqual(again['account'],dict(server.validate_account(account),_revision=account['_revision']+1))
+        self.assertEqual(again['account'],dict(server.validate_account(account),_revision=account['_revision']+1,sitterApplication=again['account']['sitterApplication']))
         with server.db() as con:
             con.execute('INSERT INTO messages(id,user_id,sitter,mine,text,time) VALUES(?,?,?,?,?,?)',('historical-image-chat',a['userId'],'hoji',0,'Old conversation','2020-01-01'))
         self.req('/api/admin/users/'+a['userId']+'/messages','POST',{'sitter':'hoji','image':bad},admin=True,expected=400)

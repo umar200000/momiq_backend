@@ -33,6 +33,11 @@ def populate(directory, current):
         con.execute('UPDATE users SET account=? WHERE id=?', (json.dumps(account), sitter))
         wallet.post_entry(con, sitter, 100000000, 'topup', SCENARIO, 'fixture', 'TEST opening balance')
         con.commit()
+        application = catalog.sitter_applications.state(con, sitter)
+        con.commit()
+        catalog.sitter_applications.decide(con, sitter, {'revision': application['revision'],
+            'profileHash': application['profileHash'], 'decision': 'approve',
+            'reason': 'TEST synthetic profile reviewed; not MyID'}, 'TEST fixture')
         catalog.review(con, sitter, 'boarding', {'decision': 'approve', 'reason': 'TEST scenario',
                        'testOnly': True, '_revision': catalog.revision(con, sitter)}, 'fixture', 'test')
         con.commit()

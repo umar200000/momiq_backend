@@ -59,6 +59,16 @@ HOST, PORT = SETTINGS.host, SETTINGS.port
 def instance_id():
     return hashlib.sha256(str(DATA.resolve()).encode()).hexdigest()[:16]
 
+def admin_asset_version():
+    """Content identity of the public admin bundle; no runtime data or secrets."""
+    digest = hashlib.sha256()
+    for asset in sorted(ADMIN.iterdir()):
+        if asset.suffix not in ('.js', '.css', '.html') or not asset.is_file():
+            continue
+        digest.update(asset.name.encode())
+        digest.update(asset.read_bytes())
+    return digest.hexdigest()[:16]
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -170,6 +180,7 @@ def account_snapshot(con, user_id):
     snapshot = con.execute('SELECT u.account, COALESCE(r.revision,0) revision FROM users u LEFT JOIN account_revisions r ON r.user_id=u.id WHERE u.id=?', (user_id,)).fetchone()
     account = json.loads(snapshot['account'])
     account['_revision'] = snapshot['revision']
+    account['sitterApplication'] = catalog.sitter_applications.state(con,user_id,account)
     return account
 
 def claim_account_revision(con, uid, revision):
@@ -456,7 +467,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/health' and self.command == 'GET':
             self.reply(200, {"ok": True, "mode": ENVIRONMENT, "instanceId": instance_id(), "sms": False,
                              "mobileFeatures": deployment_health.MOBILE_FEATURES, "serviceAreaSha256": SETTINGS.area_sha256,
-                             "clientLoginEnabled": DEV_LOGIN, "testLogin": DEV_LOGIN, 'releaseSha': RELEASE_SHA})
+                             "clientLoginEnabled": DEV_LOGIN, "testLogin": DEV_LOGIN, 'releaseSha': RELEASE_SHA,
+                             'adminAssetVersion': admin_asset_version()})
             return
         if path == '/api/ready' and self.command == 'GET':
             try:
@@ -468,14 +480,17 @@ class Handler(BaseHTTPRequestHandler):
                                  'releaseSha': RELEASE_SHA, 'schemaVersion': version})
             return
         if self.command == "GET" and not path.startswith("/api/"):
-            name = {"/": "index.html", "/admin": "index.html", "/admin/": "index.html", "/admin/app.js": "app.js", "/admin/wallet.js": "wallet.js", "/admin/chat.js": "chat.js", "/admin/reviews.js": "reviews.js", "/admin/support.js": "support.js", "/admin/disputes.js": "disputes.js", "/admin/bookings.js": "bookings.js", "/admin/metrics.js": "metrics.js", "/admin/work_queue.js": "work_queue.js", "/admin/style.css": "style.css"}.get(path)
+            name = {"/": "index.html", "/admin": "index.html", "/admin/": "index.html", "/admin/app.js": "app.js", "/admin/view_state.js": "view_state.js", "/admin/wallet.js": "wallet.js", "/admin/chat.js": "chat.js", "/admin/reviews.js": "reviews.js", "/admin/support.js": "support.js", "/admin/disputes.js": "disputes.js", "/admin/bookings.js": "bookings.js", "/admin/metrics.js": "metrics.js", "/admin/work_queue.js": "work_queue.js", "/admin/style.css": "style.css"}.get(path)
             if not name or not (ADMIN / name).is_file():
                 raise ApiError(404, "Topilmadi")
             raw = (ADMIN / name).read_bytes()
+            if name == 'index.html':
+                raw = raw.replace(b'__ADMIN_BUILD__', admin_asset_version().encode())
             self.send_response(200)
             self.send_header("Content-Type", mimetypes.guess_type(name)[0] + "; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(raw)
@@ -692,6 +707,15 @@ class Handler(BaseHTTPRequestHandler):
                 result = {"userId":user,"phone":row["phone"],"account":account_snapshot(con,user)}
                 con.commit()
                 self.reply(200,result)
+                return
+            if path == '/api/me/sitter-application/resubmit' and self.command == 'POST':
+                if urlparse(self.path).query: raise ValueError('Unexpected query')
+                self.reply(200,catalog.sitter_applications.decide(con,user,self.body(),user,resubmit=True))
+                return
+            match = re.fullmatch(r'/api/admin/users/([a-f0-9]+)/sitter-review',path)
+            if match and self.command == 'POST':
+                if urlparse(self.path).query: raise ValueError('Unexpected query')
+                self.reply(200,catalog.sitter_applications.decide(con,match[1],self.body(),user))
                 return
             if path == '/api/me/listings' and self.command in ['GET','PUT']:
                 if self.command == 'PUT':

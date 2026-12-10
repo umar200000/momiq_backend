@@ -1,11 +1,38 @@
 """Validate the tested admin pin and fail closed on incompatible deployed assets."""
 import argparse
+from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
 
 ASSETS=('index.html','app.js','style.css','wallet.js','chat.js','reviews.js','support.js',
         'disputes.js','bookings.js','metrics.js','work_queue.js')
+
+
+def page_assets(html):
+    """Include this page's dependencies while retaining legacy required assets.
+
+    Admin resources are flat, same-origin /admin files. Never turn a page's
+    arbitrary URL into a network request or a path outside the release.
+    """
+    names=list(ASSETS)
+    class Dependencies(HTMLParser):
+        def handle_starttag(self,tag,attrs):
+            attrs=dict(attrs)
+            if tag=='script' and 'src' in attrs:
+                value=attrs['src'];suffix='js'
+            elif tag=='link' and 'stylesheet' in (attrs.get('rel') or '').lower().split():
+                value=attrs.get('href');suffix='css'
+            else:
+                return
+            if not isinstance(value,str):
+                raise ValueError('Invalid admin page dependency')
+            name=value.removeprefix('/admin/')
+            if not re.fullmatch(r'[A-Za-z0-9_-][A-Za-z0-9_.-]*\.'+suffix,name):
+                raise ValueError('Invalid admin page dependency')
+            if name not in names:names.append(name)
+    parser=Dependencies();parser.feed(html);parser.close()
+    return tuple(names)
 
 
 def document(path):
@@ -38,7 +65,9 @@ def validate(backend,admin,actual_revision=None):
     if (set(contract)!={'backendContractVersion'} or type(contract['backendContractVersion']) is not int
             or contract['backendContractVersion']!=pin['contractVersion']):
         raise ValueError('Backend/admin contract mismatch; stage a compatible pair before switching traffic')
-    for name in ASSETS:
+    index=root/'index.html'
+    if not index.resolve().is_relative_to(root):raise ValueError('Admin index escapes its release directory')
+    for name in page_assets(index.read_text(encoding='utf-8')):
         asset=root/name
         if not asset.resolve().is_relative_to(root) or not asset.is_file() or asset.stat().st_size==0:
             raise ValueError('Missing, empty or escaped admin asset: '+name)

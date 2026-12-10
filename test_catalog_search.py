@@ -111,6 +111,10 @@ class SearchHttpTests(unittest.TestCase):
                 con.execute('INSERT INTO listings VALUES(?,?,?)',(uid,json.dumps(data),server.now()))
                 con.execute("INSERT INTO listing_moderation(user_id,service,status,approved_hash,test_only,reason,public_media) SELECT ?,service,status,?,test_only,reason,public_media FROM listing_moderation WHERE user_id='abc'",(uid,catalog.fingerprint(owner,data['housing'],data['listings'][0])))
 
+        from test_catalog import approve_sitter
+        for n in range(24):
+            approve_sitter(f'sitter-{n:02}')
+
     def test_pagination_stable_no_duplicates_and_filter_bound_cursor(self):
         self.clones()
         first=self.req('/api/sitters')

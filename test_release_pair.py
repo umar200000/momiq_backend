@@ -59,5 +59,23 @@ class ReleasePairTests(unittest.TestCase):
         result=subprocess.run([*command,'--print-revision'],capture_output=True,text=True,timeout=10)
         self.assertEqual(result.returncode,1);self.assertEqual(result.stdout,'')
 
+    def test_page_dependencies_must_exist_in_the_candidate_release(self):
+        (self.admin/'index.html').write_text('<script src="/admin/view_state.js" defer></script>',encoding='utf-8')
+        with self.assertRaisesRegex(ValueError,'view_state.js'):
+            release_pair.validate(self.backend,self.admin)
+        (self.admin/'view_state.js').write_text('/* candidate */',encoding='utf-8')
+        self.assertEqual(release_pair.validate(self.backend,self.admin),self.pin)
+        (self.admin/'view_state.js').write_text('',encoding='utf-8')
+        with self.assertRaisesRegex(ValueError,'view_state.js'):
+            release_pair.validate(self.backend,self.admin)
+
+    def test_page_dependencies_are_bounded_to_flat_local_scripts_and_styles(self):
+        for value in ('https://example.com/a.js','//example.com/a.js','../a.js',
+                      '/admin/../a.js','/admin/%2e%2e/a.js','/admin/a.js?key=x',''):
+            with self.subTest(value=value),self.assertRaises(ValueError):
+                release_pair.page_assets('<script src="'+value+'"></script>')
+        self.assertEqual(release_pair.page_assets('<script src="/admin/new.js"></script>'
+            '<script src="new.js"></script><link rel="stylesheet" href="/admin/new.css">')[-2:],('new.js','new.css'))
+
 
 if __name__=='__main__':unittest.main()

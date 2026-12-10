@@ -41,7 +41,7 @@ Birinchi API sinovida appdan hisobdan chiqing, telefon bilan qayta kiring. Lokal
 
 Bu branchda enaga autentifikatsiyasi, profil/afzalliklar va Paynet Xolis chek orqali balans to‘ldirish ulangan. Admin QR/foizni versiya bilan saqlaydi, chek va haqiqiy tushumni tekshiradi; faqat tasdiqdan keyin atomar kredit yoziladi. Tafsilotlar `API_CONTRACT.md`da. Bu o‘zgarishlar hali productionga chiqarilmagan.
 
-Enaga e’lonlari serverga saqlanadi va test moderatsiyasi orqali katalogda ko‘rinadi; bu haqiqiy MyID tasdig‘i emas. Katalog sahifalash, jadval/sig‘im filtrlari va taxminiy koordinatalar asosida masofa saralash bilan ishlaydi. Haqiqiy mijoz–enaga chati, blok/shikoyat va auditli moderatsiya bor. Uchala xizmat uchun server quote, qabul/komissiya, bekor/qaytim, ikki tomon boshlash/yakunlash tasdig‘i, kunlik parvarish, o‘zgarmas sharh va admin ko‘radigan nizo local/test muhitida ulangan. Ichki bildirishnoma va 15/30 daqiqalik eslatmalar bor. Branchdagi so‘nggi migratsiya 29. Qurilmadagi sinovlar va ularning natijalari rejada qayd etilgan. Production/staging booking yo‘llari yopiq, tashqi push/SMS/MyID hali ulanmagan.
+Enaga e’lonlari serverga saqlanadi va test moderatsiyasi orqali katalogda ko‘rinadi; bu haqiqiy MyID tasdig‘i emas. Katalog sahifalash, jadval/sig‘im filtrlari va taxminiy koordinatalar asosida masofa saralash bilan ishlaydi. Haqiqiy mijoz–enaga chati, blok/shikoyat va auditli moderatsiya bor. Uchala xizmat uchun server quote, qabul/komissiya, bekor/qaytim, ikki tomon boshlash/yakunlash tasdig‘i, kunlik parvarish, o‘zgarmas sharh va admin ko‘radigan nizo local/test muhitida ulangan. Ichki bildirishnoma va 15/30 daqiqalik eslatmalar bor. Joriy ish nusxasida so‘nggi migratsiya 31; production schema holati alohida tekshiriladi. Qurilmadagi sinovlar va ularning natijalari rejada qayd etilgan. Production/staging booking yo‘llari yopiq, tashqi push/SMS/MyID hali ulanmagan.
 
 Backendga ulangan rejimda hayvonlar serverda saqlanadi. Eski offline/test mock rejimida hayvonlar session ichida saqlanish qoidasi qoladi.
 
@@ -82,7 +82,7 @@ Oxirgi buyruq ishlayotgan localhost APIga ulanadi va belgilangan sinov hisobini 
 ## Serverga ko‘chirish
 
 Bu versiya localhost development uchun: Python stdlib HTTP serveri va doimiy 111111 kodi bilan internetga ochmang.
-Mobil token secure storage’ga ko‘chirildi; uning va boshqa bajarilgan bosqichlarning dalillari checklistda. SMS/OTP, MyID, public release, object storage, tashqi push va production backup/monitoring bo‘yicha qolgan talablar ham shu ro‘yxatda yuritiladi. Katalog va admin foydalanuvchi/e’lon ro‘yxatlari serverda sahifalanadi. Mijozdagi URL:
+Mobil token secure storage’ga ko‘chirildi; uning va boshqa bajarilgan bosqichlarning dalillari checklistda. SMS/OTP, MyID, public release, tashqi push va monitoring bo‘yicha qolgan talablar ham shu ro‘yxatda yuritiladi. 2026-11-12 qaroriga ko‘ra media VPSda qoladi; object storage/CDN va alohida operatsion backup talablari waived, bajarildi deb hisoblanmaydi. Katalog va admin foydalanuvchi/e’lon ro‘yxatlari serverda sahifalanadi. Mijozdagi URL:
 
 ```powershell
 flutter run --dart-define=MOMIQ_API_URL=https://api.example.uz/api
@@ -159,3 +159,10 @@ Appeal closure is now tied to an observed moderation decision. Only the administ
 Schema27 records an immutable resolution snapshot linked to the exact support closure message and original appeal target. It references existing listing audit/review history when available, without manufacturing a missing historical event. Owners see the recorded state/reason with their private thread; internal audit references are operator-only. Exact retries keep the recorded resolution even after another moderation decision. Existing historical closures receive no invented backfill. Closing a ticket never restores content or changes bookings/money. Support operators can hand eligible content reports/appeals to an enabled administrator through an audited, revision-checked assignment that preserves the deadline and never changes the source decision or money. Private video reports and resolved-dispute appeals are documented in [the API contract](API_CONTRACT.md). Evidence retention policy, reversal authority and acceptance by operators remain open under M090.
 
 Offline request diagnostics: `python tool/request_report.py <http-jsonl-log>` (or `-` for stdin) produces bounded, private-safe status/outcome and handler-duration aggregates. See [OPERATIONS.md](OPERATIONS.md) for rejected-line, sample-scope and monitoring limitations. It does not connect to a server or database.
+
+
+### Local sitter application review
+
+Enagalar → select the sitter → **Enaga bo‘lish arizasi** displays registration details and all uploaded photos. An administrator must acknowledge reviewing them and enter a reason before approving/rejecting. New and existing unreviewed sitters cannot create listings; their app shows the waiting/rejection state. After approval, refresh the app's status to unlock creation. A submitted listing still has its own moderation. Profile/photo changes require renewed approval. This decision is not MyID verification.
+
+Migration 31 adds server-owned application records without grandfathering existing sitters. New isolated `seed_mvp.py`, `seed_scenarios.py` and synthetic load fixtures explicitly review their TEST profiles; rerunning those tools against a live database is not an approval mechanism. See `MVP_SITTER_APPROVAL_2026-12-03.md` for the local UI acceptance evidence.

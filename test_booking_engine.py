@@ -298,6 +298,7 @@ class BookingEngineTests(unittest.TestCase):
             con.execute('INSERT INTO users VALUES(?,?,?,0,?)', ('second', '998911111111', json.dumps(self.account), server.now()))
             con.execute("INSERT INTO user_roles VALUES('second','sitter')")
             con.execute("INSERT INTO wallet_accounts VALUES('second',100000000)")
+        test_catalog.approve_sitter('second')
         with server.db() as con: catalog.save(con, 'second', self.listing, 0)
         with server.db() as con: catalog.review(con, 'second', 'boarding', {'decision':'approve','reason':'TEST','testOnly':True,'_revision':1}, 'admin', 'local')
         first = self.request(); second = self.request(self.quote(listing='second:boarding'))

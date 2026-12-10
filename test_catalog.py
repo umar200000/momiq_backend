@@ -10,6 +10,13 @@ import server
 from test_media import fixture_image
 
 
+def approve_sitter(uid):
+    with server.db() as con:
+        application=catalog.sitter_applications.state(con,uid)
+        con.commit()
+        catalog.sitter_applications.decide(con,uid,{**{k:application[k] for k in ('revision','profileHash')},'decision':'approve','reason':'TEST fixture profile reviewed'},'admin')
+
+
 class CatalogTests(unittest.TestCase):
     def test_service_moderation_is_independent_and_pages_do_not_repeat_sibling_services(self):
         data=copy.deepcopy(self.listing)
@@ -66,6 +73,8 @@ class CatalogTests(unittest.TestCase):
             con.execute("INSERT INTO user_roles VALUES('abc','sitter')")
             con.execute("INSERT INTO wallet_accounts VALUES('abc',1500000)")
 
+        approve_sitter('abc')
+
     def save(self, data=None, revision=0):
         with server.db() as con:
             return catalog.save(con,'abc',data or self.listing,revision)
@@ -104,6 +113,7 @@ class CatalogTests(unittest.TestCase):
         account=copy.deepcopy(self.account);account['sitterProfile'].pop('homePhotos')
         self.listing['listings'][0]['type']='homeVisit';self.listing['listings'][0]['location']=None
         with server.db() as con:con.execute("UPDATE users SET account=? WHERE id='abc'",(json.dumps(account),))
+        approve_sitter('abc')
         self.save()
         with server.db() as con:
             catalog.review(con,'abc','homeVisit',{'decision':'approve','reason':'TEST home visit','testOnly':True,'_revision':1},'admin','local')
@@ -135,6 +145,56 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(self.public(),[])
         with server.db() as con:
             self.assertTrue(catalog.contacts_exist(con,['abc:boarding']))
+
+    def test_rejected_application_removes_existing_listing_from_discovery(self):
+        self.save(); self.review()
+        self.assertEqual(len(self.public()), 1)
+        with server.db() as con:
+            application = catalog.sitter_applications.state(con, 'abc')
+            con.commit()
+            catalog.sitter_applications.decide(con, 'abc', {
+                'revision': application['revision'], 'profileHash': application['profileHash'],
+                'decision': 'reject', 'reason': 'TEST profile rejected'}, 'admin')
+        self.assertEqual(self.public(), [])
+        with self.assertRaises(catalog.CatalogError) as caught:
+            self.save(revision=2)
+        self.assertEqual(caught.exception.status, 403)
+
+    def test_profile_housing_syncs_listing_capacity_and_requires_new_review(self):
+        self.save(); self.review()
+        changed = copy.deepcopy(self.account)
+        changed['sitterProfile']['housing'] = 'apartment'
+        with server.db() as con:
+            catalog.invalidate_profile(con, 'abc', self.account, changed)
+            con.execute('UPDATE users SET account=? WHERE id=?', (json.dumps(changed), 'abc'))
+        with server.db() as con:
+            saved = catalog.document(con, 'abc')
+            self.assertEqual(saved['housing'], 'apartment')
+            self.assertEqual(saved['listings'][0]['capacity'], 1)
+            self.assertEqual(saved['listings'][0]['price'], 500000)
+            self.assertEqual(saved['sitterApplication']['status'], 'pending')
+            self.assertEqual(saved['moderation']['boarding']['status'], 'pending')
+            self.assertEqual(saved['_revision'], 3)
+        self.assertEqual(self.public(), [])
+        approve_sitter('abc'); self.review(revision=3)
+        self.assertEqual(self.public()[0]['capacity'], 1)
+
+    def test_stale_housing_cannot_be_written_or_approved_and_profile_save_repairs_legacy(self):
+        stale = copy.deepcopy(self.listing)
+        stale['housing'] = 'apartment'; stale['listings'][0]['capacity'] = 1
+        with self.assertRaises(catalog.CatalogError) as caught:
+            self.save(stale)
+        self.assertEqual(caught.exception.status, 409)
+        self.save(); self.review()
+        with server.db() as con:
+            con.execute('UPDATE listings SET data=? WHERE user_id=?', (json.dumps(stale), 'abc'))
+        self.assertEqual(self.public(), [])
+        with self.assertRaises(catalog.CatalogError):
+            self.review(revision=2)
+        with server.db() as con:
+            catalog.invalidate_profile(con, 'abc', self.account, self.account)
+            self.assertEqual(catalog.document(con, 'abc')['housing'], 'house')
+            self.assertEqual(catalog.document(con, 'abc')['_revision'], 3)
 
     def test_stale_save_or_admin_review_rolls_back(self):
         self.save()
@@ -187,6 +247,7 @@ class CatalogTests(unittest.TestCase):
             con.execute("UPDATE users SET account=? WHERE id='abc'",(json.dumps(edited),))
         self.assertEqual(self.public(),[])
         with self.assertRaises(catalog.CatalogError): self.review(revision=2)
+        approve_sitter('abc')
         self.review(revision=3)
         changed=copy.deepcopy(self.listing);changed['listings'][0]['price']=600000
         result=self.save(changed,revision=4)

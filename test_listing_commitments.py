@@ -58,7 +58,14 @@ class ListingCommitmentTests(unittest.TestCase):
         self.assertEqual(booking['status'],'completed')
         moved=copy.deepcopy(self.listing);moved['housing']='apartment';moved['listings'][0]['capacity']=1
         moved['listings'][0]['location']['address']='AFTER COMPLETION'
-        self.save(moved,5)
+        # A new residence after completion must first update/review the profile.
+        changed=copy.deepcopy(self.account);changed['sitterProfile']['housing']='apartment'
+        with server.db() as con:
+            catalog.invalidate_profile(con,'abc',self.account,changed)
+            con.execute('UPDATE users SET account=? WHERE id=?',(json.dumps(changed),'abc'))
+            self.assertEqual(catalog.revision(con,'abc'),6)
+        test_booking_engine.test_catalog.approve_sitter('abc')
+        self.save(moved,6)
 
     def test_capacity_uses_peak_not_sum_and_readded_listing_still_checks_obligations(self):
         first=self.act(self.request(self.quote(end=self.start+timedelta(days=1))))
