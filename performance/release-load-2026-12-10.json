@@ -1,0 +1,711 @@
+{
+  "sourceCommit": "8d87b0fbfc23bee3998c29c0b715bdf89b546bbd",
+  "codeUnchangedAtRun": "34d0146e47dae66469346598c76c6fad464b4bf3",
+  "scope": "Isolated temporary database and loopback HTTP only; not VPS acceptance; no booking writes or live M055",
+  "runs": [
+    {
+      "createdAt": "2026-12-10T18:04:00.784359+00:00",
+      "accounts": 1000,
+      "activeCustomers": 100,
+      "sitters": 100,
+      "cycles": 2,
+      "mode": "burst_cycles",
+      "durationSeconds": 0,
+      "thinkMs": 0,
+      "measurementVersion": 2,
+      "fixtureVersion": 3,
+      "catalogMode": "boarding-cat",
+      "clientTransport": "per-customer direct loopback opener prepared before timing; no HTTP warmup",
+      "transport": "Windows/local stdlib ThreadingHTTPServer",
+      "python": "3.12.10",
+      "logicalCpus": 16,
+      "elapsedSeconds": 7.2,
+      "requests": 1400,
+      "listenBacklog": 128,
+      "expectedRequests": 1400,
+      "requestsPerSecond": 194.54,
+      "endpoints": {
+        "catalog": {
+          "count": 200,
+          "p50Ms": 36.87,
+          "p95Ms": 762.79,
+          "p99Ms": 786.62,
+          "statuses": {
+            "200": 200
+          },
+          "transportOrShapeErrors": {},
+          "clientPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 459.91,
+              "p95Ms": 774.12,
+              "p99Ms": 799.19
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 14.62,
+              "p95Ms": 29.63,
+              "p99Ms": 32.68
+            }
+          },
+          "handlerDuration": {
+            "count": 200,
+            "p50Ms": 30.6,
+            "p95Ms": 237.77,
+            "p99Ms": 262.74
+          },
+          "handlerPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 150.14,
+              "p95Ms": 250.97,
+              "p99Ms": 268.21
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 12.82,
+              "p95Ms": 26.86,
+              "p99Ms": 29.08
+            }
+          }
+        },
+        "profile": {
+          "count": 200,
+          "p50Ms": 36.53,
+          "p95Ms": 557.4,
+          "p99Ms": 624.31,
+          "statuses": {
+            "200": 200
+          },
+          "transportOrShapeErrors": {},
+          "clientPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 481.11,
+              "p95Ms": 592.43,
+              "p99Ms": 666.97
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 7.91,
+              "p95Ms": 14.11,
+              "p99Ms": 24.15
+            }
+          },
+          "handlerDuration": {
+            "count": 200,
+            "p50Ms": 28.04,
+            "p95Ms": 125.77,
+            "p99Ms": 143.47
+          },
+          "handlerPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 84.86,
+              "p95Ms": 133.12,
+              "p99Ms": 143.95
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 6.74,
+              "p95Ms": 15.17,
+              "p99Ms": 28.76
+            }
+          }
+        },
+        "bookings": {
+          "count": 200,
+          "p50Ms": 32.81,
+          "p95Ms": 456.89,
+          "p99Ms": 469.71,
+          "statuses": {
+            "200": 200
+          },
+          "transportOrShapeErrors": {},
+          "clientPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 436.17,
+              "p95Ms": 464.96,
+              "p99Ms": 470.82
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 7.61,
+              "p95Ms": 13.74,
+              "p99Ms": 28.1
+            }
+          },
+          "handlerDuration": {
+            "count": 200,
+            "p50Ms": 17.68,
+            "p95Ms": 127.36,
+            "p99Ms": 140.84
+          },
+          "handlerPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 111.82,
+              "p95Ms": 131.94,
+              "p99Ms": 145.86
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 6.43,
+              "p95Ms": 12.26,
+              "p99Ms": 17.59
+            }
+          }
+        },
+        "inbox": {
+          "count": 200,
+          "p50Ms": 33.56,
+          "p95Ms": 457.64,
+          "p99Ms": 465.07,
+          "statuses": {
+            "200": 200
+          },
+          "transportOrShapeErrors": {},
+          "clientPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 443.58,
+              "p95Ms": 462.56,
+              "p99Ms": 470.27
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 8.19,
+              "p95Ms": 14.04,
+              "p99Ms": 25.08
+            }
+          },
+          "handlerDuration": {
+            "count": 200,
+            "p50Ms": 24.54,
+            "p95Ms": 126.31,
+            "p99Ms": 140.85
+          },
+          "handlerPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 112.03,
+              "p95Ms": 136.62,
+              "p99Ms": 141.05
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 6.78,
+              "p95Ms": 13.95,
+              "p99Ms": 19.63
+            }
+          }
+        },
+        "notifications": {
+          "count": 200,
+          "p50Ms": 32.96,
+          "p95Ms": 451.67,
+          "p99Ms": 470.18,
+          "statuses": {
+            "200": 200
+          },
+          "transportOrShapeErrors": {},
+          "clientPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 436.55,
+              "p95Ms": 455.42,
+              "p99Ms": 472.93
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 7.11,
+              "p95Ms": 15.74,
+              "p99Ms": 27.33
+            }
+          },
+          "handlerDuration": {
+            "count": 200,
+            "p50Ms": 20.04,
+            "p95Ms": 124.6,
+            "p99Ms": 138.57
+          },
+          "handlerPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 112.28,
+              "p95Ms": 127.52,
+              "p99Ms": 141.37
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 5.83,
+              "p95Ms": 12.21,
+              "p99Ms": 16.99
+            }
+          }
+        },
+        "open_chat": {
+          "count": 200,
+          "p50Ms": 25.57,
+          "p95Ms": 3578.5,
+          "p99Ms": 3896.57,
+          "statuses": {
+            "200": 200
+          },
+          "transportOrShapeErrors": {},
+          "clientPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 1889.6,
+              "p95Ms": 3769.32,
+              "p99Ms": 4340.13
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 8.32,
+              "p95Ms": 16.74,
+              "p99Ms": 25.25
+            }
+          },
+          "handlerDuration": {
+            "count": 200,
+            "p50Ms": 24.4,
+            "p95Ms": 3235.72,
+            "p99Ms": 3623.48
+          },
+          "handlerPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 1585.53,
+              "p95Ms": 3524.09,
+              "p99Ms": 3989.34
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 7.51,
+              "p95Ms": 15.44,
+              "p99Ms": 18.96
+            }
+          }
+        },
+        "send_chat": {
+          "count": 200,
+          "p50Ms": 13.11,
+          "p95Ms": 1000.01,
+          "p99Ms": 2426.98,
+          "statuses": {
+            "200": 200
+          },
+          "transportOrShapeErrors": {},
+          "clientPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 12.24,
+              "p95Ms": 1959.69,
+              "p99Ms": 3427.37
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 13.53,
+              "p95Ms": 59.36,
+              "p99Ms": 80.79
+            }
+          },
+          "handlerDuration": {
+            "count": 200,
+            "p50Ms": 12.48,
+            "p95Ms": 994.34,
+            "p99Ms": 2425.49
+          },
+          "handlerPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 11.44,
+              "p95Ms": 1958.3,
+              "p99Ms": 3180.25
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 12.81,
+              "p95Ms": 58.9,
+              "p99Ms": 78.96
+            }
+          }
+        }
+      },
+      "listings": 167,
+      "database": {
+        "integrity": "ok",
+        "foreignKeyErrors": 0,
+        "accounts": 1000,
+        "chats": 100,
+        "messages": 200,
+        "bookings": 0
+      },
+      "successfulRequests": 1400,
+      "limitations": [
+        "Synthetic local saturation burst; no think time.",
+        "Synchronized customer start; no real mobile network. Throughput elapsed includes HTTP shutdown/drain.",
+        "Client timings include transport/accept-queue delay; handler timings exclude them. Initial/repeat refer to each customer cycle.",
+        "Version 2 prepares direct clients outside timing; old lazy ambient-proxy measurements are not like-for-like speedup evidence.",
+        "Fixture v3 validates listings through the API input rules, separates personal care, varies locations and journals opening balances. Older 300-listing loads use a different fixture.",
+        "Pre-issued synthetic sessions: does not benchmark SMS, login or TLS.",
+        "No booking acceptance, payment, video, reverse proxy, Gunicorn or production host traffic.",
+        "This is not proof of production capacity or a service-level guarantee; temporary data is removed."
+      ]
+    },
+    {
+      "createdAt": "2026-12-10T18:05:02.298526+00:00",
+      "accounts": 1000,
+      "activeCustomers": 100,
+      "sitters": 100,
+      "cycles": 2,
+      "mode": "burst_cycles",
+      "durationSeconds": 0,
+      "thinkMs": 0,
+      "measurementVersion": 2,
+      "fixtureVersion": 3,
+      "catalogMode": "interval-proximity",
+      "clientTransport": "per-customer direct loopback opener prepared before timing; no HTTP warmup",
+      "transport": "Windows/local stdlib ThreadingHTTPServer",
+      "python": "3.12.10",
+      "logicalCpus": 16,
+      "elapsedSeconds": 7.85,
+      "requests": 1400,
+      "listenBacklog": 128,
+      "expectedRequests": 1400,
+      "requestsPerSecond": 178.3,
+      "endpoints": {
+        "catalog": {
+          "count": 200,
+          "p50Ms": 60.71,
+          "p95Ms": 1454.69,
+          "p99Ms": 1524.17,
+          "statuses": {
+            "200": 200
+          },
+          "transportOrShapeErrors": {},
+          "clientPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 1039.24,
+              "p95Ms": 1515.51,
+              "p99Ms": 1541.01
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 24.77,
+              "p95Ms": 48.67,
+              "p99Ms": 54.04
+            }
+          },
+          "handlerDuration": {
+            "count": 200,
+            "p50Ms": 58.64,
+            "p95Ms": 936.14,
+            "p99Ms": 970.1
+          },
+          "handlerPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 799.35,
+              "p95Ms": 957.51,
+              "p99Ms": 997.2
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 22.93,
+              "p95Ms": 47.53,
+              "p99Ms": 50.61
+            }
+          }
+        },
+        "profile": {
+          "count": 200,
+          "p50Ms": 32.43,
+          "p95Ms": 558.72,
+          "p99Ms": 656.31,
+          "statuses": {
+            "200": 200
+          },
+          "transportOrShapeErrors": {},
+          "clientPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 452.1,
+              "p95Ms": 634.46,
+              "p99Ms": 690.81
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 8.64,
+              "p95Ms": 15.81,
+              "p99Ms": 31.46
+            }
+          },
+          "handlerDuration": {
+            "count": 200,
+            "p50Ms": 30.38,
+            "p95Ms": 171.68,
+            "p99Ms": 245.67
+          },
+          "handlerPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 108.63,
+              "p95Ms": 189.86,
+              "p99Ms": 249.42
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 6.71,
+              "p95Ms": 13.59,
+              "p99Ms": 29.97
+            }
+          }
+        },
+        "bookings": {
+          "count": 200,
+          "p50Ms": 24.74,
+          "p95Ms": 458.88,
+          "p99Ms": 478.25,
+          "statuses": {
+            "200": 200
+          },
+          "transportOrShapeErrors": {},
+          "clientPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 412.19,
+              "p95Ms": 470.81,
+              "p99Ms": 490.3
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 8.16,
+              "p95Ms": 13.61,
+              "p99Ms": 21.73
+            }
+          },
+          "handlerDuration": {
+            "count": 200,
+            "p50Ms": 17.8,
+            "p95Ms": 138.14,
+            "p99Ms": 150.69
+          },
+          "handlerPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 101.19,
+              "p95Ms": 141.9,
+              "p99Ms": 155.67
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 6.94,
+              "p95Ms": 12.2,
+              "p99Ms": 14.84
+            }
+          }
+        },
+        "inbox": {
+          "count": 200,
+          "p50Ms": 27.81,
+          "p95Ms": 450.55,
+          "p99Ms": 462.93,
+          "statuses": {
+            "200": 200
+          },
+          "transportOrShapeErrors": {},
+          "clientPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 407.9,
+              "p95Ms": 457.98,
+              "p99Ms": 465.89
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 8.6,
+              "p95Ms": 17.89,
+              "p99Ms": 24.27
+            }
+          },
+          "handlerDuration": {
+            "count": 200,
+            "p50Ms": 24.98,
+            "p95Ms": 132.65,
+            "p99Ms": 144.46
+          },
+          "handlerPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 110.31,
+              "p95Ms": 134.06,
+              "p99Ms": 154.03
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 7.66,
+              "p95Ms": 16.11,
+              "p99Ms": 19.36
+            }
+          }
+        },
+        "notifications": {
+          "count": 200,
+          "p50Ms": 34.11,
+          "p95Ms": 467.81,
+          "p99Ms": 489.25,
+          "statuses": {
+            "200": 200
+          },
+          "transportOrShapeErrors": {},
+          "clientPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 429.66,
+              "p95Ms": 476.57,
+              "p99Ms": 489.64
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 8.46,
+              "p95Ms": 15.34,
+              "p99Ms": 25.94
+            }
+          },
+          "handlerDuration": {
+            "count": 200,
+            "p50Ms": 28.07,
+            "p95Ms": 187.46,
+            "p99Ms": 234.09
+          },
+          "handlerPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 124.37,
+              "p95Ms": 210.67,
+              "p99Ms": 246.34
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 6.76,
+              "p95Ms": 13.83,
+              "p99Ms": 23.52
+            }
+          }
+        },
+        "open_chat": {
+          "count": 200,
+          "p50Ms": 27.95,
+          "p95Ms": 3582.82,
+          "p99Ms": 4208.34,
+          "statuses": {
+            "200": 200
+          },
+          "transportOrShapeErrors": {},
+          "clientPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 2097.95,
+              "p95Ms": 4005.2,
+              "p99Ms": 4227.78
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 9.0,
+              "p95Ms": 16.72,
+              "p99Ms": 25.35
+            }
+          },
+          "handlerDuration": {
+            "count": 200,
+            "p50Ms": 27.45,
+            "p95Ms": 3295.7,
+            "p99Ms": 3883.76
+          },
+          "handlerPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 1785.19,
+              "p95Ms": 3786.54,
+              "p99Ms": 3934.03
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 8.01,
+              "p95Ms": 16.58,
+              "p99Ms": 22.68
+            }
+          }
+        },
+        "send_chat": {
+          "count": 200,
+          "p50Ms": 15.06,
+          "p95Ms": 1435.7,
+          "p99Ms": 3305.28,
+          "statuses": {
+            "200": 200
+          },
+          "transportOrShapeErrors": {},
+          "clientPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 16.67,
+              "p95Ms": 1931.85,
+              "p99Ms": 3534.27
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 14.03,
+              "p95Ms": 96.84,
+              "p99Ms": 1435.7
+            }
+          },
+          "handlerDuration": {
+            "count": 200,
+            "p50Ms": 14.48,
+            "p95Ms": 1434.79,
+            "p99Ms": 3155.07
+          },
+          "handlerPhases": {
+            "initial": {
+              "count": 100,
+              "p50Ms": 14.99,
+              "p95Ms": 1754.58,
+              "p99Ms": 3527.26
+            },
+            "repeat": {
+              "count": 100,
+              "p50Ms": 13.1,
+              "p95Ms": 95.51,
+              "p99Ms": 1434.79
+            }
+          }
+        }
+      },
+      "listings": 167,
+      "database": {
+        "integrity": "ok",
+        "foreignKeyErrors": 0,
+        "accounts": 1000,
+        "chats": 100,
+        "messages": 200,
+        "bookings": 0
+      },
+      "successfulRequests": 1400,
+      "limitations": [
+        "Synthetic local saturation burst; no think time.",
+        "Synchronized customer start; no real mobile network. Throughput elapsed includes HTTP shutdown/drain.",
+        "Client timings include transport/accept-queue delay; handler timings exclude them. Initial/repeat refer to each customer cycle.",
+        "Version 2 prepares direct clients outside timing; old lazy ambient-proxy measurements are not like-for-like speedup evidence.",
+        "Fixture v3 validates listings through the API input rules, separates personal care, varies locations and journals opening balances. Older 300-listing loads use a different fixture.",
+        "Pre-issued synthetic sessions: does not benchmark SMS, login or TLS.",
+        "No booking acceptance, payment, video, reverse proxy, Gunicorn or production host traffic.",
+        "This is not proof of production capacity or a service-level guarantee; temporary data is removed."
+      ]
+    }
+  ]
+}

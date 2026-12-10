@@ -1,0 +1,11 @@
+{
+  "sourceSha": "c5f5544f6c642f1e485329aa7df8d31d82bfd9c2",
+  "bundleId": "net.momiq.app",
+  "runtime": "com.apple.CoreSimulator.SimRuntime.iOS-18-6",
+  "deviceType": "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro",
+  "verified": [
+    "first-launch",
+    "cold-restart"
+  ],
+  "screen": "role-selection"
+}

@@ -1,5 +1,7 @@
 # Momiq — qolgan ishlarning yagona ro‘yxati va muddat bahosi
 
+**2026-12-10 hosted CI yangilanishi:** [CI01–CI07, topilgan xato va ichki dalillar](CI_RELEASE_CHECKS_2026-12-10.md). Quyidagi eski lokal test sonlari tarixiy; yangi Linux CI, mobil paketlar va startupning joriy holati shu hisobotda. M007/M099 yuklama, M105/M130 uzilish hamda M107 litsenziya tekshiruvlarining ichki qismlari yangilandi. Ota bandlar soni o‘zgarmadi: 54 ochiq katakdan 53 tasi qabulni kutadi, M114 waived.
+
 **2026-12-10 versiyalarni birlashtirish:** [13 konflikt yechimi va uch loyiha moslik dalillari](RELEASE_ALIGNMENT_2026-12-10.md). 13/13 konflikt yopildi, admin SHA yangilandi va uch repo ish shoxi GitHubga push qilindi. Backend 548 pass/12 skip, mobil 931 pass/1 skip + analyze toza, admin 130+4 pass; qo‘shma API shartnomalari o‘tdi. Main/production o‘zgarmadi. Quyidagi 2026-12-08 ko‘rigidagi «13 konflikt ochiq» holati tarixiy; joriy natija yangi hisobotda. Integratsiyalar, jonli bloklangan test va server qabuli alohida qoladi.
 
 Sana: 2026-12-08. Qamrov: backend, admin, Flutter ilovasi, muhit/build/deploy kodi, amaldagi qarorlar, production checklist va oxirgi to‘liq test dalillari. Ushbu auditda funksiyalar yoki provayderlar yoqilmadi, serverga push/deploy qilinmadi, bloklangan jonli test bajarilmadi.
@@ -52,7 +54,7 @@ Texnik ish uchun dastlabki baho: **12–24 faol soat**. Tashqi kutish bu soatlar
 | --- | --- | --- | --- |
 | M008 | Muhitlarni yakuniy ajratish | Local/test/production URL, baza va login rejimini moslashtirish; egasi tanlagan local sinov hisobga olinadi. | Server manzili va kirishi; test serveri rejimi bo‘yicha kelishuv. |
 | M009 | To‘g‘ri mobil paket | Haqiqiy server muhiti bilan APK/iOS konfiguratsiyasi; noto‘g‘ri URL yoki test providerli production paketni rad etish. | M008 hamda domen. |
-| M109 | CI/CD va versiya juftligi | 13 konflikt, uch repo commitlari va admin SHA pin bajarildi ([dalil](RELEASE_ALIGNMENT_2026-12-10.md)). Yangi aniq commitlar uchun hosted CI va server deploy lock qabuli qolgan. | Git dry-run ishlagan; konsoldagi deploy lock qabuli ochiq. Main himoyasi bo‘yicha eski «faqat qayd» qarori saqlanadi. |
+| M109 | CI/CD va versiya juftligi | 13 konflikt, uch repo commitlari va admin SHA pin bajarildi ([dalil](RELEASE_ALIGNMENT_2026-12-10.md)). 2026-12-10 hosted CI va topilgan CI muhit xatosi uchun [alohida natijalar](CI_RELEASE_CHECKS_2026-12-10.md) bor. Server deploy lock qabuli qolgan. | Konsoldagi deploy lock qabuli ochiq. Main himoyasi bo‘yicha eski «faqat qayd» qarori saqlanadi. |
 | M110 | Tekshirilgan versiyani serverga chiqarish | Bir xil tekshirilgan backend/admin juftligini joylash va HTTP orqali aynan shu fayl/commitni tasdiqlash. | DNS va test login rejimi hal bo‘lishi kerak; alohida staging serveri o‘z-o‘zidan majburiy qilinmaydi. |
 | M111 | Migratsiya va yangilash ketma-ketligi | Baza yangilanishi, lock va oldingi kod bilan moslikni serverda tekshirish. | Server kirishi; test bazasi ham ruxsatsiz o‘chirilmaydi. |
 | M113 | VPS sozlamalari | Nginx/systemd, HTTPS, firewall, upload limit, fayl huquqlari va kerakli timerlarni o‘rnatish/tekshirish. | Airnet boshqaruvi yoki vakolatli konsol. |
@@ -79,7 +81,7 @@ Texnik ish uchun dastlabki baho: **16–32 faol soat**. Tashqi kutish bu soatlar
 | M124 | Internet uzilishi va qayta ochish | Offline, sekin javob, background, jarayon yopilishi, sessiya tugashi va qoralama tiklanishini to‘liq oqimlarda sinash. | Telefonlar va server. |
 | M128 | Mijoz–enaga–admin to‘liq oqimi | Balans/chek → admin tasdig‘i → e’lon → bron → komissiya → chat → parvarish → yakun → sharh; ikki qurilma va admin dalili. | M055 hamda boshqa tegishli ulanishlar. |
 | M129 | Muqobil oqimlar | Rad, bekor, javobsizlik, no-show, nizo, blok, hisob/telefon/rol almashishini yakuniy tekshirish. | Tasdiqlangan siyosat; telefon tiklash uchun MyID. |
-| M131 | Platforma va tarmoq matritsasi | Galaxy A52/iPhone 13 Pro Max yoki kelishilgan qurilmalar; mobil internet va yangi hosted build. Eski iOS simulator success yangi kodning qabuli emas. | Telefonlar va mos yangi buildlar. |
+| M131 | Platforma va tarmoq matritsasi | 2026-12-10 yangi `c5f5544` Android/iOS CI paketlari hamda iPhone 16 Pro / iOS 18.6 simulatorda first-launch/cold-restart o‘tdi ([dalil](CI_RELEASE_CHECKS_2026-12-10.md)). Galaxy A52/iPhone 13 Pro Max va haqiqiy mobil tarmoq qabuli qolgan. | Telefonlar; jismoniy iOS uchun yakuniy signing bosqichi. |
 | M139 | QR va chekni telefonda ishlatish | QR saqlash, to‘lov ilovasiga o‘tib qaytish, kamera/galereya, chek retry va xususiy ko‘rinishni tekshirish. | Real QR/tushum operator qabuli; maxfiy ma’lumot chatga yuborilmaydi. |
 
 ### 4. Yuklama, fayllar va uzilishdan tiklanish — 6 band
@@ -89,11 +91,11 @@ Texnik ish uchun dastlabki baho: **8–16 faol soat**. Tashqi kutish bu soatlarg
 | Band | Qism | Aniq qolgan ish | Kimdan/nima kerak |
 | --- | --- | --- | --- |
 | M007 | Tezlik va xarajat | Kelishilgan 1 000 test hisob/100 faol foydalanuvchi hajmini haqiqiy VPSda o‘lchash, video xarajati va limitlarni belgilash. | Server resurslari; $200/oy budjet avval tasdiqlangan. |
-| M099 | Ma’lumot bazasi yakuni | Parallel bron natijasi asosida SQLite bilan qolish yoki zarur o‘zgarishni asoslash; avtomatik PostgreSQL ko‘chirish talab qilinmaydi. | Hosted yuklama dalili. |
+| M099 | Ma’lumot bazasi yakuni | 2026-12-10 lokal 2 800 so‘rov va Linux CI’da ikki worker orqali 100 parallel qabul tekshirildi: 10 joyga 10 qabul, 10 komissiya, dublikat yo‘q ([dalil](CI_RELEASE_CHECKS_2026-12-10.md)). Yakuniy SQLite qarori VPS o‘lchovini kutadi; avtomatik PostgreSQL ko‘chirish talab qilinmaydi. | Haqiqiy VPS yuklama dalili. |
 | M104 | VPSdagi media | Video/cheklar yo‘li, maxfiy ruxsat, disk sig‘imi, yetim fayllar va chek hajmini serverda tekshirish. | CDN/object storage bekor qilingan; VPS kirishi kerak. |
-| M105 | Fon ishlarining ishonchliligi | Retry, qayta yuborish, muddatlar va fon vazifalarini haqiqiy server restartidan keyin tekshirish. | Timer/worker sozlamalari. |
+| M105 | Fon ishlarining ishonchliligi | Linux CI’da 6 worker o‘limidan keyin moliyaviy retry/jurnal tekshirildi ([dalil](CI_RELEASE_CHECKS_2026-12-10.md)). Timer va fon vazifalarini haqiqiy server restartidan keyin tekshirish qolgan. | Timer/worker sozlamalari. |
 | M115 | Yangilanishdan orqaga qaytish | Amaldagi serverda eski kodga xavfsiz qaytish va operator mashqi. | Offsite restore qismi bekor; deploy rollback qismi qolgan. |
-| M130 | Parallel va uzilish sinovlari | Bir joyga parallel bron, ikki marta chek tasdig‘i, DB/deploy uzilishi va tiklanganda dublikat pul yozilmasligi. | Izolyatsiyalangan server sinovi; real pul bilan emas. |
+| M130 | Parallel va uzilish sinovlari | Linux CI’da bevosita va 2 Gunicorn worker orqali 100 qabul urinishlari, takroriy qabul hamda topup/qabul/bekor qilishda 6 worker o‘limi o‘tdi ([dalil](CI_RELEASE_CHECKS_2026-12-10.md)). Haqiqiy deploy/DB uzilishi va VPS qabuli qolgan. | Izolyatsiyalangan VPS sinovi; real pul bilan emas. |
 
 ### 5. Hisob o‘chirish va ma’lumot saqlash — 3 band
 
@@ -115,7 +117,7 @@ Texnik ish uchun dastlabki baho: **6–12 faol soat**. Tashqi kutish bu soatlarg
 | M090 | Moderatsiya va apellyatsiya qabuli | Yashirish/qayta ko‘rsatish va shikoyatni faqat ruxsatli admin bilan yakuniy tekshirish; dalil saqlash. | Qayta ko‘rsatish vakolati admin deb tasdiqlangan; qaror qayta so‘ralmaydi. |
 | M091 | Yuridik qoralamalar | Admin orqali tahrirlanadigan hujjatlarga haqiqiy rekvizitlar kiritish va yurist tasdig‘ini olish. | Qoralamalar bor; egasi/yurist ko‘rigi, veb havolalar. |
 | M092 | Administrator hisobi va huquqlar | Haqiqiy egasi hisobini va rollar chegarasini serverda tekshirish. | Faqat egasi admin; MFA egasi tomonidan rad etilgan, qayta talab qilinmaydi. |
-| M107 | Kalitlar va kutubxonalar | Yakuniy build/CI dependency va litsenziya auditi; provider kalitlari egaligi, joyi va almashtirish tartibi. | Git skan o‘tgan; haqiqiy provider sozlamalari kelgach yakuniy tekshiruv. |
+| M107 | Kalitlar va kutubxonalar | Joriy CI dependency auditlari va 3 Python/145 Pub paketining lock commitiga mos litsenziya artifactlari tekshirildi ([dalil](CI_RELEASE_CHECKS_2026-12-10.md)). Native/SDK, yuridik qabul va provider kalitlari egaligi/saqlash/almashtirish yakuni alohida qoladi. | Git skan o‘tgan; haqiqiy provider sozlamalari kelgach yakuniy tekshiruv. |
 
 ### 7. SMS va haqiqiy login — 4 band
 

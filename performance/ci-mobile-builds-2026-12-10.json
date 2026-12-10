@@ -1,0 +1,93 @@
+{
+  "scope": "Manifests emitted and verified by successful CI packaging jobs; unsigned/local QA only",
+  "items": [
+    {
+      "runId": 48611147551,
+      "jobId": 149383590114,
+      "artifactId": 16437935705,
+      "manifest": {
+        "schemaVersion": 1,
+        "platform": "android",
+        "mode": "debug",
+        "environment": "local",
+        "releaseReady": false,
+        "signing": "android-debug-key",
+        "checkoutSha": "c5f5544f6c642f1e485329aa7df8d31d82bfd9c2",
+        "sourceSha": "c5f5544f6c642f1e485329aa7df8d31d82bfd9c2",
+        "declaredVersion": "1.0.0+1",
+        "binaryIdentity": {
+          "applicationId": "net.momiq.app",
+          "versionName": "1.0.0",
+          "versionCode": 1,
+          "minSdk": 26,
+          "targetSdk": 36
+        },
+        "packagedFlutterNotices": {
+          "bytes": 1422501,
+          "sha256": "834794cd54727a1a22b7065eaf0ce1bb75d584ad0566fb6fdf57d95192c4de1e"
+        },
+        "fontNoticesSha256": {
+          "assets/fonts/OFL.txt": "14d28541780d90f6577bb7abcc6f005bf6969614294e75c82abb8758a696ad46",
+          "assets/fonts/Baloo2-OFL.txt": "ad09b05dc8bc678c9daf7c4c5f7ef1f55e5726127f4330b2e98e40b9dffcb860"
+        },
+        "nativeLibrariesSha256": {
+          "lib/arm64-v8a/libVkLayer_khronos_validation.so": "ae445f7e74d402e3a367adb230b1edd9841899fcb3310166e5cc96a09ad37a3f",
+          "lib/arm64-v8a/libdartjni.so": "60919c64bbccb74bcf6c7cecbcd3a06f0b82de651c4688f5f2f9ca1ec8d41f40",
+          "lib/arm64-v8a/libdatastore_shared_counter.so": "d3e48717c9aa147e0ab21063ba0e8e0211cabf8bf40b222640829519edbf58e1",
+          "lib/arm64-v8a/libflutter.so": "f5489f4cc38fbde832ff85cf3e02d1ad856e5399d1d9814268866e5f2cd9fea8",
+          "lib/arm64-v8a/libmaps-mobile.so": "bfd5ae4a05ff34e279b4b7377cdad05602294f4dc1527df2367e04be3dcd0076",
+          "lib/armeabi-v7a/libdartjni.so": "9603fe9c0192728028e94675e0ed9866a2ce1461172d97758d1a3a91e7b0dd3c",
+          "lib/armeabi-v7a/libdatastore_shared_counter.so": "716c5d8d2cac8ca0edf65da8f139c7886b726ac79d542a14edeb94994ba6d3dc",
+          "lib/armeabi-v7a/libmaps-mobile.so": "e78c10b3fd3f6882e3f460defea34d17488b9abc5b446e773da2415e6c29e53e",
+          "lib/x86_64/libdartjni.so": "b8abd7fe1244eef824f2322ea0ef797e6c402efef7994ef8c8061ff9df2f7975",
+          "lib/x86_64/libdatastore_shared_counter.so": "fb6c9208988c49ae94943bc3236fa763ba584722e044fa4ea9a12d2941027105",
+          "lib/x86_64/libmaps-mobile.so": "0c80e9e63b96b0f856147c355907acb58050e804db0058c1c9cf3fcbbc3d837f"
+        },
+        "pubspecLockSha256": "d18b341ef9fd07657c43c07a3fa97f94dbf3067c6321af4315b1d4062a0028dd",
+        "artifact": "momiq-android-arm64-debug.apk",
+        "bytes": 236436866,
+        "sha256": "2a42a9b37c18aa108c8f2801a5c69a6063dcdb5325f841e2aa3f7dd385b8adcf"
+      }
+    },
+    {
+      "runId": 48611147551,
+      "jobId": 149383590805,
+      "artifactId": 16437601309,
+      "manifest": {
+        "schemaVersion": 1,
+        "platform": "ios-simulator",
+        "mode": "debug",
+        "environment": "local",
+        "releaseReady": false,
+        "signing": "unsigned-simulator",
+        "checkoutSha": "c5f5544f6c642f1e485329aa7df8d31d82bfd9c2",
+        "sourceSha": "c5f5544f6c642f1e485329aa7df8d31d82bfd9c2",
+        "declaredVersion": "1.0.0+1",
+        "binaryIdentity": {
+          "bundleId": "net.momiq.app",
+          "versionName": "1.0.0",
+          "buildNumber": "1",
+          "minimumOs": "15.0"
+        },
+        "packagedFlutterNotices": {
+          "bytes": 1422501,
+          "sha256": "834794cd54727a1a22b7065eaf0ce1bb75d584ad0566fb6fdf57d95192c4de1e"
+        },
+        "fontNoticesSha256": {
+          "assets/fonts/OFL.txt": "14d28541780d90f6577bb7abcc6f005bf6969614294e75c82abb8758a696ad46",
+          "assets/fonts/Baloo2-OFL.txt": "ad09b05dc8bc678c9daf7c4c5f7ef1f55e5726127f4330b2e98e40b9dffcb860"
+        },
+        "nativeLibrariesSha256": {
+          "Frameworks/objective_c.framework/objective_c": "ae71bd32161c342c9d245611ad1cd648344c7af3668a38717bb14261fe4848cc",
+          "Frameworks/Flutter.framework/Flutter": "331a9c8578a6b23fcfaf781255c4a68ca178193c267fb801791775447d1bb469",
+          "Frameworks/App.framework/App": "01068a96853c9728a80f14bc950fab6f0107e4992590d361ddf274905f795d6e",
+          "Frameworks/YandexMapsMobile.framework/YandexMapsMobile": "0693212b96ca875bc4c057519a3cb45b0c72978cd0ad0a85465e06ea3be71ab3"
+        },
+        "pubspecLockSha256": "d18b341ef9fd07657c43c07a3fa97f94dbf3067c6321af4315b1d4062a0028dd",
+        "artifact": "momiq-ios-simulator-debug.tar.gz",
+        "bytes": 151237924,
+        "sha256": "429de5c2a22e36e864854f65f1417b4fe9bca9b3ac6195260a026c4685f8d1e3"
+      }
+    }
+  ]
+}

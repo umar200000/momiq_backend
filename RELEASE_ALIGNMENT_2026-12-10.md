@@ -74,4 +74,6 @@ Loglar backendning ignore qilingan `.local/` katalogida:
 
 ## Shu bosqich yopmaydigan qismlar
 
+Keyingi bosqich: [aniq commitlarda ishga tushirilgan hosted CI va iOS build/startup natijalari](CI_RELEASE_CHECKS_2026-12-10.md). Quyidagi chegara versiyalarni birlashtirish tugagan paytdagi holat; keyingi CI dalili o‘sha alohida hisobotda yuritiladi.
+
 Production deploy, yangi iOS native build/qurilma qabuli, server konsoli, DNS/muhit tanlovi, bloklangan jonli M055 va SMS/MyID/Firebase/xarita/Telegram integratsiyalari bajarildi deb hisoblanmaydi. Ish shoxiga push `main`ga push emas va mavjud workflow qoidalarida o‘zi CI/deployni boshlamaydi. Lokal tekshiruv natijalari GitHub CI natijasi sifatida ko‘rsatilmaydi.
