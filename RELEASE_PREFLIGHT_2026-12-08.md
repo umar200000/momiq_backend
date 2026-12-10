@@ -1,5 +1,7 @@
 # M109–M110 — birinchi birgalikdagi reliz ko‘rigi
 
+**2026-12-10 versiyalarni birlashtirish:** [13 konflikt yechimi va uch loyiha moslik dalillari](RELEASE_ALIGNMENT_2026-12-10.md). 13/13 konflikt yopildi, admin SHA yangilandi va uch repo ish shoxi GitHubga push qilindi. Backend 548 pass/12 skip, mobil 931 pass/1 skip + analyze toza, admin 130+4 pass; qo‘shma API shartnomalari o‘tdi. Main/production o‘zgarmadi. Quyidagi 2026-12-08 ko‘rigidagi «13 konflikt ochiq» holati tarixiy; joriy natija yangi hisobotda. Integratsiyalar, jonli bloklangan test va server qabuli alohida qoladi.
+
 ## Egasi aniqlashtirgan holat
 
 2026-12-08: hozir haqiqiy ishlayotgan ilova, mijoz yoki enaga yo‘q. Bu mavjud test bazasini o‘chirish ruxsati emas. Lokal test hisoblari va ma’lumotlari saqlanadi. 54 ta ochiq band bittadan maslahatlashib ko‘riladi; to‘liq tekshirilmaguncha yopilmaydi.

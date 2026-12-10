@@ -1,5 +1,7 @@
 # Momiq — qolgan ishlarning yagona ro‘yxati va muddat bahosi
 
+**2026-12-10 versiyalarni birlashtirish:** [13 konflikt yechimi va uch loyiha moslik dalillari](RELEASE_ALIGNMENT_2026-12-10.md). 13/13 konflikt yopildi, admin SHA yangilandi va uch repo ish shoxi GitHubga push qilindi. Backend 548 pass/12 skip, mobil 931 pass/1 skip + analyze toza, admin 130+4 pass; qo‘shma API shartnomalari o‘tdi. Main/production o‘zgarmadi. Quyidagi 2026-12-08 ko‘rigidagi «13 konflikt ochiq» holati tarixiy; joriy natija yangi hisobotda. Integratsiyalar, jonli bloklangan test va server qabuli alohida qoladi.
+
 Sana: 2026-12-08. Qamrov: backend, admin, Flutter ilovasi, muhit/build/deploy kodi, amaldagi qarorlar, production checklist va oxirgi to‘liq test dalillari. Ushbu auditda funksiyalar yoki provayderlar yoqilmadi, serverga push/deploy qilinmadi, bloklangan jonli test bajarilmadi.
 
 ## Aniq hisob
@@ -22,7 +24,7 @@ Kodda aniq ko‘rilgan to‘siqlar:
 3. `config.Settings.load` production + umumiy test loginni rad etadi. Mobil `AppEnvironment.validateHealth` productionda `sms=true` va `testLogin=false` talab qiladi. Haqiqiy SMS kodi hali ulanmagan.
 4. `notifications.py` ichki xabarlarni beradi; `push_sandbox.py` tashqi push o‘rnidagi lokal simulator. Haqiqiy Firebase/APNs yetkazish hali yo‘q.
 5. Hisobni o‘chirish murojaati/navbati bor, lekin `support_tickets.py` uni oddiy resolve bilan yakunlashni rad etadi. `retention_review.py` faqat o‘qish hisobotini beradi, jismoniy o‘chirishni yoqmaydi. Bu qismlarda haqiqiy yakunlash kodi ham qolgan.
-6. Oxirgi reliz ko‘rigida domen DNS’da topilmadi, backend main bilan 13 fayl konflikti bor, uch repo ish nusxasi GitHub/main va serverga moslashtirilmagan. Serverning hozirgi ishlashi tasdiqlanmagan.
+6. 2026-12-08 ko‘rigida domen DNS’da topilmadi. 2026-12-10 da backendning 13 konflikti hal qilindi, uch repo manbasi commit qilinib API mosligi tekshirildi. Main/production chiqarilishi va serverning hozirgi ishlashi hali tasdiqlanmagan.
 
 `TODO`/ulanmagan matnlarning har biri yangi vazifa sifatida sanalmadi: Android signing TODO’si M119; MyID xabari M038. Eski `SitterProfilePage(section:4)` ichidagi yordam xabari normal menyu yo‘li emas: `SitterHomePage` bu bo‘limni mavjud `SupportPage`ga ochadi. Shu sabab uni “yordam umuman ishlamaydi” deb belgilash uchun asos yo‘q.
 
@@ -50,7 +52,7 @@ Texnik ish uchun dastlabki baho: **12–24 faol soat**. Tashqi kutish bu soatlar
 | --- | --- | --- | --- |
 | M008 | Muhitlarni yakuniy ajratish | Local/test/production URL, baza va login rejimini moslashtirish; egasi tanlagan local sinov hisobga olinadi. | Server manzili va kirishi; test serveri rejimi bo‘yicha kelishuv. |
 | M009 | To‘g‘ri mobil paket | Haqiqiy server muhiti bilan APK/iOS konfiguratsiyasi; noto‘g‘ri URL yoki test providerli production paketni rad etish. | M008 hamda domen. |
-| M109 | CI/CD va versiya juftligi | Backend tarixidagi 13 merge konfliktini hal qilish; uch repo o‘zgarishlarini commit qilish; admin SHA pin va yangi CI tekshiruvi. | Git dry-run ishlagan; konsoldagi deploy lock qabuli ochiq. Main himoyasi bo‘yicha eski «faqat qayd» qarori saqlanadi. |
+| M109 | CI/CD va versiya juftligi | 13 konflikt, uch repo commitlari va admin SHA pin bajarildi ([dalil](RELEASE_ALIGNMENT_2026-12-10.md)). Yangi aniq commitlar uchun hosted CI va server deploy lock qabuli qolgan. | Git dry-run ishlagan; konsoldagi deploy lock qabuli ochiq. Main himoyasi bo‘yicha eski «faqat qayd» qarori saqlanadi. |
 | M110 | Tekshirilgan versiyani serverga chiqarish | Bir xil tekshirilgan backend/admin juftligini joylash va HTTP orqali aynan shu fayl/commitni tasdiqlash. | DNS va test login rejimi hal bo‘lishi kerak; alohida staging serveri o‘z-o‘zidan majburiy qilinmaydi. |
 | M111 | Migratsiya va yangilash ketma-ketligi | Baza yangilanishi, lock va oldingi kod bilan moslikni serverda tekshirish. | Server kirishi; test bazasi ham ruxsatsiz o‘chirilmaydi. |
 | M113 | VPS sozlamalari | Nginx/systemd, HTTPS, firewall, upload limit, fayl huquqlari va kerakli timerlarni o‘rnatish/tekshirish. | Airnet boshqaruvi yoki vakolatli konsol. |
@@ -189,7 +191,7 @@ M115 dagi offsite restore, M104 dagi CDN/object storage va M092 dagi MFA qismlar
 
 ## Biz qanday ketma-ketlikda tugatamiz?
 
-1. **Versiyalar va muhit:** backend tarix konfliktlari, uch repo commitlari, admin pin, CI; domen/server kirishi va test login rejimini kelishish. Oldingi main himoyasi qarori o‘zgarmaydi.
+1. **Versiyalar va muhit:** konfliktlar, uch repo commitlari va admin pin 2026-12-10 da bajarildi; keyingi qism — aniq commitlar CI qabuli, domen/server kirishi va test login rejimini kelishish. Oldingi main himoyasi qarori o‘zgarmaydi.
 2. **Integratsiyasiz sinov MVP:** uch xizmatni bir xil test muhitida mijoz/enaga/admin bilan to‘liq ishlatish, bloklangan M055 faqat alohida ochilgach; topilgan funksional xatolarni tuzatish. Test hisobi/QR/MyID holati aniq belgilangan bo‘ladi.
 3. **Server va ma’lumotlar:** media, sig‘im, fon ishlar, migratsiya va rollback; hisob o‘chirish/arxivning tasdiqlanadigan qismlari.
 4. **Tashqi tayyorgarlik parallel:** egasi domen/hosting, provayder hisoblari, qurilmalar va hujjatlarni tayyorlaydi. Tayyor credentialni kodga yoki chatga yozish talab qilinmaydi.
