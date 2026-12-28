@@ -8,8 +8,8 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-API = 'https://api.momiq.net'
-ADMIN = 'https://admin.momiq.net'
+API = 'https://api.momiq.cloud'
+ADMIN = 'https://admin.momiq.cloud'
 
 
 class NoRedirect(HTTPRedirectHandler):

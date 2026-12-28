@@ -1,9 +1,9 @@
 # Hosted test environment
 
-- API: https://api.momiq.net/api/health
-- Admin: https://admin.momiq.net
-- Root: https://momiq.net redirects to admin.
-- Server: Ubuntu 24.04, 95.182.119.218.
+- API: https://api.momiq.cloud/api/health
+- Admin: https://admin.momiq.cloud
+- Root: https://momiq.cloud redirects to admin.
+- Server: Ubuntu 26.04, 201.58.251.77.
 
 ## Automatic delivery
 
