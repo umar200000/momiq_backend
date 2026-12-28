@@ -29,11 +29,14 @@ jobs:
       - name: Verify effective Gunicorn access log fields
         run: |
           gunicorn --print-config --access-logfile - wsgi:application | grep -Ex 'access_log_format[[:space:]]*= %\(s\)s %\(b\)s %\(L\)s'
+      # GHSA-rr9w-vmjp-9cg9 (Pillow ImageMath, published 2026-12-22) has no fixed release yet and
+      # this service never calls ImageMath (only Image.open in media_validation.py).
+      # Remove the --ignore-vuln flag as soon as a patched Pillow is pinned.
       - name: Audit the pinned runtime before deployment
         run: |
           python -m venv "${RUNNER_TEMP}/momiq-pip-audit"
           "${RUNNER_TEMP}/momiq-pip-audit/bin/python" -m pip install pip-audit==2.10.1
-          "${RUNNER_TEMP}/momiq-pip-audit/bin/python" -m pip_audit --disable-pip --require-hashes -r requirements.lock
+          "${RUNNER_TEMP}/momiq-pip-audit/bin/python" -m pip_audit --disable-pip --require-hashes -r requirements.lock --ignore-vuln GHSA-rr9w-vmjp-9cg9
       - run: python -m unittest -q
         env:
           MOMIQ_ADMIN_DIR: ${{ github.workspace }}/admin-fixture
