@@ -694,10 +694,7 @@ class Handler(BaseHTTPRequestHandler):
         recipient = con.execute('SELECT blocked FROM users WHERE id=?',(customer,)).fetchone()
         if not recipient: raise ApiError(404,'Mijoz topilmadi')
         if recipient['blocked']: raise ApiError(409,'Hisob bloklangan')
-        # A sitter answers a client who wrote or booked first, never a stranger.
-        if not (con.execute('SELECT 1 FROM messages WHERE user_id=? AND sitter=?',(customer,data['sitter'])).fetchone()
-                or con.execute('SELECT 1 FROM bookings WHERE customer_id=? AND sitter_id=?',(customer,sitter)).fetchone()):
-            raise ApiError(403,'Avval mijoz yozishi kerak')
+        marketplace.require_chat(con,customer,data['sitter'])
         existing = con.execute('SELECT * FROM messages WHERE user_id=? AND request_id=?',(customer,request_id)).fetchone()
         if existing:
             if existing['sitter']!=data['sitter'] or existing['text']!=text or existing['image']!=image:
@@ -723,6 +720,7 @@ class Handler(BaseHTTPRequestHandler):
         sender = self.auth(con,'client' if mine else 'admin')
         if mine and sender!=user:
             raise ApiError(401,'Qayta kiring')
+        if listing: marketplace.require_chat(con,user,sitter)
         if not mine:
             recipient = con.execute('SELECT blocked FROM users WHERE id=?',(user,)).fetchone()
             if not recipient: raise ApiError(404,'Mijoz topilmadi')

@@ -537,9 +537,19 @@ class ApiTests(unittest.TestCase):
         stranger=self.login('998900030998')
         reply={'customer':customer['userId'],'sitter':listing,'text':'TEST reply','requestId':'a1'}
         self.assertEqual(self.req('/api/sitter/messages',token=sitter['token']),{'customers':{},'messages':[]})
-        self.req('/api/sitter/messages','POST',reply,token=sitter['token'],expected=403)      # the client writes first
+        import marketplace
+        hello={'sitter':listing,'text':'TEST hello','requestId':'a1'}
+        closed='Chat enaga buyurtmani qabul qilgach ochiladi'
+        # No order yet, then an order the sitter has not accepted: the chat stays closed for both.
+        self.assertEqual(self.req('/api/messages','POST',hello,token=customer['token'],expected=403)['error'],closed)
+        day=marketplace.today().isoformat()
+        booking=self.req('/api/bookings','POST',{'sitter':listing,'petIds':['p1'],'from':day,'to':day,'requestId':'c1'},token=customer['token'])['id']
+        self.req('/api/messages','POST',hello,token=customer['token'],expected=403)
+        self.assertEqual(self.req('/api/sitter/messages','POST',reply,token=sitter['token'],expected=403)['error'],closed)
+        self.req('/api/sitter/bookings/'+booking+'/accept','POST',{},token=sitter['token'])
         self.req('/api/messages','POST',{'sitter':listing,'text':'TEST self'},token=sitter['token'],expected=400)
-        self.req('/api/messages','POST',{'sitter':listing,'text':'TEST hello','requestId':'a1'},token=customer['token'])
+        self.req('/api/messages','POST',{'sitter':sitter['userId']+'.personal','text':'TEST other'},token=customer['token'],expected=400)
+        self.req('/api/messages','POST',hello,token=customer['token'])
         inbox=self.req('/api/sitter/messages',token=sitter['token'])
         self.assertEqual(inbox['customers'][customer['userId']]['name'],'Client Real')
         self.assertEqual([(m['text'],m['mine'],m['customer']) for m in inbox['messages']],
@@ -553,6 +563,13 @@ class ApiTests(unittest.TestCase):
                          [('TEST hello',True,listing),('TEST reply',False,listing)])
         self.assertEqual(self.req('/api/sitter/messages',token=stranger['token'])['messages'],[])
         self.req('/api/admin/users/'+customer['userId']+'/messages','POST',{'sitter':listing,'text':'TEST operator'},admin=True,expected=403)
+        # The chat stays open after the care is finished and closes when the accepted order is cancelled.
+        self.req('/api/sitter/bookings/'+booking+'/complete','POST',{},token=sitter['token'])
+        self.req('/api/messages','POST',{'sitter':listing,'text':'TEST thanks','requestId':'a2'},token=customer['token'])
+        with server.db() as con:
+            con.execute("UPDATE bookings SET status='cancelled' WHERE id=?",(booking,))
+        self.req('/api/messages','POST',{'sitter':listing,'text':'TEST late','requestId':'a3'},token=customer['token'],expected=403)
+        self.assertEqual(len(self.req('/api/messages',token=customer['token'])['messages']),3)
 
     def test_address_identity_is_unambiguous_without_blocking_legacy_profile_edits(self):
         owner=self.login('998900010316')

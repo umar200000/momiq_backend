@@ -271,6 +271,17 @@ def for_sitter(con, sitter):
     return [view(r, True, photos) for r in rows]
 
 
+CHAT_CLOSED = 'Chat enaga buyurtmani qabul qilgach ochiladi'
+
+
+def require_chat(con, customer, listing):
+    """Customer and sitter may write once the sitter has accepted an order for this listing."""
+    owner, service = parse_id(listing)
+    if not con.execute("SELECT 1 FROM bookings WHERE customer_id=? AND sitter_id=? AND service=? AND status IN ('active','completed')",
+                       (customer, owner, service)).fetchone():
+        raise Rejected(403, CHAT_CLOSED)
+
+
 def for_admin(con):
     """Every order for the operator, without photos so the list stays light."""
     rows = con.execute('SELECT b.*,s.phone AS sitter_phone FROM bookings b JOIN users s ON s.id=b.sitter_id '
