@@ -1,0 +1,313 @@
+"""Catalog, bookings and reviews built from real sitter accounts.
+
+A catalog entry is one published listing: `<sitter user id>.<service type>`.
+Bookings are requests without payment: pending -> active -> completed, or cancelled.
+"""
+import json
+import math
+import re
+import secrets
+from datetime import date, datetime, timedelta, timezone
+
+SERVICES = ('boarding', 'homeVisit', 'personal')
+PET_NAMES = {'dog': 'It', 'cat': 'Mushuk'}
+OPEN = ('pending', 'active')
+MAX_PETS = 3
+_ID = re.compile(r'([a-f0-9]{1,64})\.(boarding|homeVisit|personal)')
+
+
+class Rejected(Exception):
+    def __init__(self, status, message):
+        self.status, self.message = status, message
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def today():
+    # Bookings use the Tashkent calendar (UTC+5, no daylight saving).
+    return (datetime.now(timezone.utc) + timedelta(hours=5)).date()
+
+
+def setup(con):
+    con.executescript("""
+    CREATE TABLE IF NOT EXISTS bookings(id TEXT PRIMARY KEY,
+      customer_id TEXT NOT NULL REFERENCES users(id), sitter_id TEXT NOT NULL REFERENCES users(id),
+      service TEXT NOT NULL, start TEXT NOT NULL, finish TEXT NOT NULL, pets INTEGER NOT NULL,
+      status TEXT NOT NULL, data TEXT NOT NULL, request_id TEXT, created TEXT NOT NULL, updated TEXT NOT NULL,
+      UNIQUE(customer_id,request_id));
+    CREATE INDEX IF NOT EXISTS bookings_customer ON bookings(customer_id,created);
+    CREATE INDEX IF NOT EXISTS bookings_sitter ON bookings(sitter_id,created);
+    """)
+
+
+def listing_id(owner, service):
+    return owner + '.' + service
+
+
+def parse_id(value):
+    match = _ID.fullmatch(value) if isinstance(value, str) else None
+    return match.groups() if match else None
+
+
+def person(account):
+    profile = account.get('profile') or {}
+    return ' '.join(v for v in (profile.get('first', ''), profile.get('last', '')) if v).strip()
+
+
+def listings(con, owner=None, active_only=True):
+    """Yield (owner, listing, housing, account) for sitters who are not blocked."""
+    query = 'SELECT l.user_id,l.data,u.account FROM listings l JOIN users u ON u.id=l.user_id WHERE u.blocked=0'
+    rows = con.execute(query + (' AND l.user_id=?' if owner else '') + ' ORDER BY l.user_id', (owner,) if owner else ())
+    for user_id, raw, raw_account in rows.fetchall():
+        try:
+            document, account = json.loads(raw), json.loads(raw_account)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(account.get('sitterProfile'), dict) or not isinstance(document, dict):
+            continue
+        for item in document.get('listings') or []:
+            if isinstance(item, dict) and item.get('type') in SERVICES and (item.get('active') or not active_only):
+                yield user_id, item, document.get('housing', 'apartment'), account
+
+
+def names(con, active_only=True):
+    return {listing_id(owner, item['type']): person(account) or 'Enaga'
+            for owner, item, _, account in listings(con, active_only=active_only)}
+
+
+def capacity(item):
+    if item['type'] == 'boarding':
+        return item.get('capacity') or 1
+    return MAX_PETS if item['type'] == 'homeVisit' else 1
+
+
+def _ratings(con, owner=None):
+    result = {}
+    query = "SELECT sitter_id,data FROM bookings WHERE status='completed'"
+    for sitter, raw in con.execute(query + (' AND sitter_id=?' if owner else ''), (owner,) if owner else ()):
+        data = json.loads(raw)
+        review = data.get('review')
+        if isinstance(review, dict) and type(review.get('stars')) is int:
+            result.setdefault(sitter, []).append({
+                'stars': review['stars'], 'text': review.get('text', ''), 'date': review.get('date'),
+                'author': (data.get('customer') or {}).get('first', ''), 'service': data.get('service')})
+    return result
+
+
+def _busy(con):
+    result = {}
+    rows = con.execute(f"SELECT sitter_id,service,start,finish,pets FROM bookings WHERE status IN ({','.join('?'*len(OPEN))}) AND finish>=?",
+                       (*OPEN, today().isoformat()))
+    for sitter, service, start, finish, pets in rows:
+        result.setdefault((sitter, service), []).append({'from': start, 'to': finish, 'pets': pets})
+    return result
+
+
+def distance_km(origin, location):
+    if origin is None or not isinstance(location, dict):
+        return None
+    lat1, lon1, lat2, lon2 = map(math.radians, (origin[0], origin[1], location['lat'], location['lon']))
+    a = math.sin((lat2-lat1)/2)**2 + math.cos(lat1)*math.cos(lat2)*math.sin((lon2-lon1)/2)**2
+    return round(12742 * math.asin(min(1, math.sqrt(a))), 1)
+
+
+def catalog(con, origin=None, only=None):
+    """Public catalog. `only` returns one entry with the whole gallery and its reviews."""
+    wanted = parse_id(only) if only else None
+    if only and not wanted:
+        return []
+    reviews, busy, result = _ratings(con, wanted[0] if wanted else None), _busy(con), []
+    for owner, item, housing, account in listings(con, wanted[0] if wanted else None):
+        if wanted and item['type'] != wanted[1]:
+            continue
+        sitter, profile = account['sitterProfile'], account.get('profile') or {}
+        photos = [p for p in sitter.get('homePhotos') or [] if isinstance(p, str)]
+        received = reviews.get(owner, [])
+        pets = [PET_NAMES[p] for p in item.get('pets') or [] if p in PET_NAMES]
+        entry = {
+            'id': listing_id(owner, item['type']), 'sitterId': owner, 'name': person(account) or 'Enaga',
+            'photo': profile.get('photo'), 'years': sitter.get('years'), 'about': sitter.get('about') or '',
+            'housing': housing, 'service': SERVICES.index(item['type']), 'price': item.get('price'),
+            # A sitter visiting the client's home also accepts other animals, as the app offers.
+            'pets': pets + (['Boshqa'] if item['type'] == 'homeVisit' else []),
+            'capacity': capacity(item), 'occupied': 0, 'busy': busy.get((owner, item['type']), []),
+            'location': item.get('location'), 'distance': distance_km(origin, item.get('location')),
+            'rating': round(sum(r['stars'] for r in received)/len(received), 1) if received else None,
+            'reviews': len(received), 'homePhotoCount': len(photos),
+            'homePhotos': photos if wanted else photos[:1],
+        }
+        if wanted:
+            entry['reviewList'] = sorted(received, key=lambda r: r.get('date') or '', reverse=True)[:100]
+        result.append(entry)
+    if origin is not None:
+        result.sort(key=lambda e: (e['distance'] is None, e['distance'] or 0))
+    return result
+
+
+def _day(value, label):
+    if not isinstance(value, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', value[:10]):
+        raise Rejected(400, label + ' noto‘g‘ri')
+    try:
+        return date.fromisoformat(value[:10])
+    except ValueError:
+        raise Rejected(400, label + ' noto‘g‘ri') from None
+
+
+def _free(con, owner, item, start, finish, pets):
+    limit = capacity(item)
+    rows = con.execute(f"SELECT start,finish,pets FROM bookings WHERE sitter_id=? AND service=? AND status IN ({','.join('?'*len(OPEN))}) AND finish>=? AND start<=?",
+                       (owner, item['type'], *OPEN, start.isoformat(), finish.isoformat())).fetchall()
+    if item['type'] != 'boarding':
+        # One client at a time for visits and personal care.
+        return not rows and pets <= limit
+    day = start
+    while day <= finish:
+        text = day.isoformat()
+        if sum(r[2] for r in rows if r[0] <= text <= r[1]) + pets > limit:
+            return False
+        day += timedelta(days=1)
+    return True
+
+
+def _text(value, limit, label):
+    if not isinstance(value, str) or len(value) > limit:
+        raise Rejected(400, label + ' noto‘g‘ri')
+    return value.strip()
+
+
+def create(con, customer, data, photo, require_area):
+    """Insert a pending booking inside the caller's write transaction and return its row id."""
+    target = parse_id(data.get('sitter'))
+    if not target:
+        raise Rejected(400, 'Enaga topilmadi')
+    owner, service = target
+    if owner == customer:
+        raise Rejected(400, 'O‘z e’loningizga buyurtma bera olmaysiz')
+    request_id = _text(data.get('requestId', secrets.token_hex(16)), 100, 'So‘rov')
+    existing = con.execute('SELECT id FROM bookings WHERE customer_id=? AND request_id=?', (customer, request_id)).fetchone()
+    if existing:
+        return existing[0]
+    found = [(item, housing, account) for _, item, housing, account in listings(con, owner) if item['type'] == service]
+    if not found:
+        raise Rejected(409, 'Enaga e’loni hozir faol emas')
+    item, _, sitter_account = found[0]
+    row = con.execute('SELECT phone,account FROM users WHERE id=?', (customer,)).fetchone()
+    account = json.loads(row['account'])
+    ids = data.get('petIds')
+    if not isinstance(ids, list) or not 1 <= len(ids) <= MAX_PETS or len(set(map(str, ids))) != len(ids):
+        raise Rejected(400, 'Hayvonni tanlang')
+    owned = {p.get('id'): p for p in account.get('pets', []) if isinstance(p, dict)}
+    if any(i not in owned for i in ids):
+        raise Rejected(400, 'Hayvon topilmadi. Profilingizdagi hayvonni tanlang.')
+    pets = [owned[i] for i in ids]
+    allowed = {PET_NAMES[p] for p in item.get('pets') or [] if p in PET_NAMES}
+    if service != 'homeVisit' and any(p.get('type') not in allowed for p in pets):
+        raise Rejected(400, 'Enaga bu turdagi hayvonni qabul qilmaydi')
+    start, finish = _day(data.get('from'), 'Boshlanish sanasi'), _day(data.get('to'), 'Tugash sanasi')
+    if start < today() or finish < start or finish > today() + timedelta(days=366):
+        raise Rejected(400, 'Sanalarni tekshiring')
+    if not _free(con, owner, item, start, finish, len(pets)):
+        raise Rejected(409, 'Bu sanalarda enaga band. Boshqa sanani tanlang.')
+    if service == 'homeVisit':
+        address = data.get('address')
+        if not isinstance(address, dict):
+            raise Rejected(400, 'Manzilni tanlang')
+        lat, lon = address.get('lat', address.get('latitude')), address.get('lon', address.get('longitude'))
+        if type(lat) not in (int, float) or type(lon) not in (int, float) or not -90 <= lat <= 90 or not -180 <= lon <= 180:
+            raise Rejected(400, 'Manzilni tanlang')
+        address = {'address': _text(address.get('address'), 1000, 'Manzil'), 'lat': lat, 'lon': lon}
+        if not address['address']:
+            raise Rejected(400, 'Manzilni tanlang')
+        require_area(address)
+    else:
+        address = item.get('location')
+    passports = data.get('petPassports', {})
+    care = data.get('petInstructions', {})
+    if not isinstance(passports, dict) or not isinstance(care, dict) or set(passports) - set(ids) or set(care) - set(ids):
+        raise Rejected(400, 'Hayvon ma’lumotlari noto‘g‘ri')
+    if any(not isinstance(v, dict) for v in care.values()) or len(json.dumps(care)) > 8000:
+        raise Rejected(400, 'Parvarish ko‘rsatmalari noto‘g‘ri')
+    profile = account.get('profile') or {}
+    record = {
+        'sitter': listing_id(owner, service), 'sitterName': person(sitter_account) or 'Enaga',
+        'service': SERVICES.index(service), 'price': item['price'], 'pets': pets, 'pet': pets[0],
+        'from': start.isoformat(), 'to': finish.isoformat(), 'address': address,
+        'petPassports': {key: photo(value) for key, value in passports.items()},
+        'petInstructions': care, 'instructions': {},
+        'customer': {'first': profile.get('first', ''), 'last': profile.get('last', ''), 'phone': row['phone']},
+    }
+    booking = 'B' + secrets.token_hex(6).upper()
+    stamp = now()
+    con.execute('INSERT INTO bookings VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+                (booking, customer, owner, service, record['from'], record['to'], len(pets), 'pending',
+                 json.dumps(record), request_id, stamp, stamp))
+    return booking
+
+
+def view(row, for_sitter=False, photos=None):
+    data = json.loads(row['data'])
+    result = {**data, 'id': row['id'], 'status': row['status'], 'created': row['created'], 'updated': row['updated']}
+    if for_sitter:
+        result['customerId'] = row['customer_id']
+        result['customer'] = {**(data.get('customer') or {}), 'photo': (photos or {}).get(row['customer_id'])}
+    else:
+        # The customer's own phone is not echoed back with each order.
+        result.pop('customer', None)
+    return result
+
+
+def for_customer(con, customer):
+    return [view(r) for r in con.execute('SELECT * FROM bookings WHERE customer_id=? ORDER BY created DESC', (customer,))]
+
+
+def for_sitter(con, sitter):
+    rows = con.execute('SELECT * FROM bookings WHERE sitter_id=? ORDER BY created DESC', (sitter,)).fetchall()
+    photos = {}
+    for customer in {r['customer_id'] for r in rows}:
+        found = con.execute('SELECT account FROM users WHERE id=?', (customer,)).fetchone()
+        photos[customer] = (json.loads(found[0]).get('profile') or {}).get('photo') if found else None
+    return [view(r, True, photos) for r in rows]
+
+
+def change(con, booking, actor, action, data):
+    """Apply one status change inside the caller's write transaction."""
+    column = 'customer_id' if action in ('cancel', 'review') else 'sitter_id'
+    row = con.execute(f'SELECT * FROM bookings WHERE id=? AND {column}=?', (booking, actor)).fetchone()
+    if not row:
+        raise Rejected(404, 'Buyurtma topilmadi')
+    record, status = json.loads(row['data']), row['status']
+    if action == 'review':
+        stars = data.get('stars')
+        if status != 'completed':
+            raise Rejected(409, 'Fikrni buyurtma tugagach qoldirish mumkin')
+        if type(stars) is not int or not 1 <= stars <= 5:
+            raise Rejected(400, 'Bahoni 1 dan 5 gacha tanlang')
+        record['review'] = {'stars': stars, 'text': _text(data.get('text', ''), 2000, 'Fikr'), 'date': now()}
+    elif action in ('cancel', 'reject'):
+        if status not in (OPEN if action == 'cancel' else ('pending',)):
+            raise Rejected(409, 'Bu buyurtmani bekor qilib bo‘lmaydi')
+        reason = _text(data.get('reason', ''), 1000, 'Sabab')
+        if action == 'cancel' and not reason:
+            raise Rejected(400, 'Sababni yozing')
+        record['cancelReason'] = reason or 'Enaga so‘rovni rad etdi'
+        record['cancelledBy'] = 'customer' if action == 'cancel' else 'sitter'
+        status = 'cancelled'
+    elif action == 'accept':
+        if status != 'pending':
+            raise Rejected(409, 'Bu so‘rov allaqachon ko‘rib chiqilgan')
+        status = 'active'
+    elif action == 'complete':
+        if status != 'active':
+            raise Rejected(409, 'Faqat faol buyurtmani tugatish mumkin')
+        if row['start'] > today().isoformat():
+            raise Rejected(409, 'Buyurtma hali boshlanmagan')
+        status = 'completed'
+    else:
+        raise Rejected(404, 'Topilmadi')
+    con.execute('UPDATE bookings SET status=?,data=?,updated=? WHERE id=?', (status, json.dumps(record), now(), booking))
+
+
+def reviews(con, sitter):
+    return sorted(_ratings(con, sitter).get(sitter, []), key=lambda r: r.get('date') or '', reverse=True)

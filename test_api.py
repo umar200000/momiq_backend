@@ -110,12 +110,15 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(server.roles_for(con,uid),['customer','sitter'])
 
     def test_catalog_contains_only_database_records(self):
-        self.assertEqual(self.req('/api/sitters')['sitters'], [{'id':'hoji','name':'Test sitter'}])
+        # Other tests publish real listings; operator contacts have no owner account.
+        def contacts(items): return [s for s in items if 'sitterId' not in s]
+        def contact_names(names): return {k:v for k,v in names.items() if '.' not in k}
+        self.assertEqual(contacts(self.req('/api/sitters')['sitters']), [{'id':'hoji','name':'Test sitter'}])
         with server.db() as con:
             con.execute("UPDATE sitters SET active=0 WHERE id='hoji'")
         try:
-            self.assertEqual(self.req('/api/sitters')['sitters'], [])
-            self.assertEqual(self.req('/api/admin/users',admin=True)['sitters'], {})
+            self.assertEqual(contacts(self.req('/api/sitters')['sitters']), [])
+            self.assertEqual(contact_names(self.req('/api/admin/users',admin=True)['sitters']), {})
         finally:
             with server.db() as con:
                 con.execute("UPDATE sitters SET active=1 WHERE id='hoji'")
@@ -391,6 +394,157 @@ class ApiTests(unittest.TestCase):
         self.assertEqual((legacy['years'],legacy['homePhotos']),(5,photos[:1]))
         save([],400)
         self.assertEqual(len(save(photos)['account']['sitterProfile']['homePhotos']),4)
+
+    def marketplace_pair(self,suffix,listings=None):
+        """A sitter with a published listing and a customer with one cat."""
+        sitter=self.req('/api/auth/login','POST',{'phone':'99890003'+suffix+'01','code':'111111','role':'sitter'})
+        account=sitter['account'];account['profile'].update(first='Sitter',last='Real')
+        account['sitterProfile']={'years':3,'about':'TEST care','housing':'house','homePhotos':home_photos(4)}
+        self.req('/api/me','PUT',account,token=sitter['token'])
+        place={'lat':41.3112,'lon':69.2797,'address':'TEST street'}
+        self.req('/api/me/listings','PUT',{'housing':'house','listings':listings or [
+            {'type':'boarding','pets':['cat'],'price':90000,'capacity':2,'location':place,'active':True}]},token=sitter['token'])
+        customer=self.login('99890003'+suffix+'02')
+        profile=customer['account'];profile['profile'].update(first='Client',last='Real')
+        profile['pets']=[{'id':'p1','name':'Momi','type':'Mushuk','photo':home_photos(1)[0]},
+                         {'id':'p2','name':'Rex','type':'It','photo':home_photos(1)[0]},
+                         {'id':'p3','name':'Luna','type':'Mushuk','photo':home_photos(1)[0]}]
+        self.req('/api/me','PUT',profile,token=customer['token'])
+        return sitter,customer
+
+    def test_published_listing_appears_in_catalog_with_gallery_only_in_detail(self):
+        sitter,customer=self.marketplace_pair('01')
+        listing=sitter['userId']+'.boarding'
+        entry=next(s for s in self.req('/api/sitters')['sitters'] if s['id']==listing)
+        self.assertEqual((entry['name'],entry['service'],entry['price'],entry['pets'],entry['capacity']),
+                         ('Sitter Real',0,90000,['Mushuk'],2))
+        self.assertEqual((len(entry['homePhotos']),entry['homePhotoCount'],entry['rating'],entry['reviews']),(1,4,None,0))
+        self.assertNotIn('phone',json.dumps(entry))
+        detail=self.req('/api/sitters/'+listing)['sitter']
+        self.assertEqual((len(detail['homePhotos']),detail['reviewList']),(4,[]))
+        self.req('/api/sitters/'+sitter['userId']+'.personal',expected=404)
+        self.req('/api/sitters/nobody',expected=404)
+        profile=self.req('/api/me',token=customer['token'])['account']
+        self.req('/api/me','PUT',{**profile,'favorites':[listing]},token=customer['token'])
+        self.req('/api/me','PUT',{**profile,'favorites':[listing,'missing.boarding']},token=customer['token'],expected=400)
+        # Pausing or blocking hides the listing, but the saved sitter does not break profile edits.
+        paused={'housing':'house','listings':[{'type':'boarding','pets':['cat'],'price':90000,'capacity':2,
+                'location':{'lat':41.3112,'lon':69.2797,'address':'TEST street'},'active':False}]}
+        self.req('/api/me/listings','PUT',paused,token=sitter['token'])
+        self.assertNotIn(listing,[s['id'] for s in self.req('/api/sitters')['sitters']])
+        self.req('/api/me','PUT',{**profile,'favorites':[listing],'language':'ru'},token=customer['token'])
+        self.req('/api/me/listings','PUT',{'housing':'house','listings':[]},token=sitter['token'])
+        self.req('/api/me','PUT',{**profile,'favorites':[listing],'language':'en'},token=customer['token'])
+
+    def test_booking_lifecycle_capacity_roles_and_review(self):
+        from datetime import timedelta
+        import marketplace
+        sitter,customer=self.marketplace_pair('02')
+        listing=sitter['userId']+'.boarding'
+        day=marketplace.today()
+        def order(pets,start=1,end=2,status=200,request='r1',token=None,**extra):
+            body={'sitter':listing,'petIds':pets,'from':(day+timedelta(days=start)).isoformat(),
+                  'to':(day+timedelta(days=end)).isoformat(),'requestId':request,**extra}
+            return self.req('/api/bookings','POST',body,token=token or customer['token'],expected=status)
+        self.req('/api/bookings',expected=401)
+        self.assertEqual(self.req('/api/bookings',token=customer['token'])['bookings'],[])
+        order(['p2'],status=400)                      # the listing accepts cats only
+        order(['p1'],start=-1,status=400)             # past date
+        order(['p1'],start=3,end=2,status=400)
+        order(['missing'],status=400)
+        order(['p1'],status=400,token=sitter['token'])   # own listing, and no such pet
+        created=order(['p1'])
+        booking=created['id']
+        self.assertEqual(order(['p1'])['id'],booking)    # a retry returns the same order
+        mine=created['bookings'][0]
+        self.assertEqual((mine['status'],mine['price'],mine['service'],mine['pet']['name'],mine['address']['address']),
+                         ('pending',90000,0,'Momi','TEST street'))
+        self.assertNotIn('customer',mine)
+        # Capacity is 2 per day: one more cat fits, a third does not.
+        order(['p3'],request='r2')
+        self.assertEqual(order(['p1'],request='r3',status=409)['error'],'Bu sanalarda enaga band. Boshqa sanani tanlang.')
+        order(['p1'],start=3,end=4,request='r4')
+        busy=self.req('/api/sitters/'+listing)['sitter']['busy']
+        self.assertEqual(sorted(b['pets'] for b in busy),[1,1,1])
+        other=self.login('998900030999')
+        path='/api/bookings/'+booking
+        self.req(path+'/cancel','POST',{'reason':'TEST'},token=other['token'],expected=404)
+        self.req('/api/sitter/bookings/'+booking+'/accept','POST',{},token=other['token'],expected=404)
+        self.req('/api/sitter/bookings/'+booking+'/accept','POST',{},token=customer['token'],expected=404)
+        self.req(path+'/accept','POST',{},token=customer['token'],expected=404)
+        self.req(path+'/review','POST',{'stars':5},token=customer['token'],expected=409)
+        incoming=self.req('/api/sitter/bookings',token=sitter['token'])['bookings']
+        self.assertEqual(len(incoming),3)
+        seen=next(b for b in incoming if b['id']==booking)
+        self.assertEqual((seen['customer']['first'],seen['customer']['phone'],seen['customerId']),
+                         ('Client','998900030202',customer['userId']))
+        self.assertEqual(self.req('/api/sitter/bookings',token=customer['token'])['bookings'],[])
+        accepted=self.req('/api/sitter/bookings/'+booking+'/accept','POST',{},token=sitter['token'])['bookings']
+        self.assertEqual(next(b for b in accepted if b['id']==booking)['status'],'active')
+        self.req('/api/sitter/bookings/'+booking+'/accept','POST',{},token=sitter['token'],expected=409)
+        self.req('/api/sitter/bookings/'+booking+'/complete','POST',{},token=sitter['token'],expected=409)   # starts tomorrow
+        with server.db() as con:
+            con.execute('UPDATE bookings SET start=? WHERE id=?',(day.isoformat(),booking))
+        self.req('/api/sitter/bookings/'+booking+'/complete','POST',{},token=sitter['token'])
+        self.req(path+'/cancel','POST',{'reason':'TEST'},token=customer['token'],expected=409)
+        self.req(path+'/review','POST',{'stars':6},token=customer['token'],expected=400)
+        reviewed=self.req(path+'/review','POST',{'stars':4,'text':'TEST review'},token=customer['token'])['bookings']
+        self.assertEqual(next(b for b in reviewed if b['id']==booking)['review']['stars'],4)
+        detail=self.req('/api/sitters/'+listing)['sitter']
+        self.assertEqual((detail['rating'],detail['reviews'],detail['reviewList'][0]['text'],detail['reviewList'][0]['author']),
+                         (4.0,1,'TEST review','Client'))
+        self.assertEqual(self.req('/api/sitter/reviews',token=sitter['token'])['reviews'][0]['stars'],4)
+        second=next(b['id'] for b in reviewed if b['id']!=booking and b['status']=='pending')
+        self.req('/api/bookings/'+second+'/cancel','POST',{'reason':''},token=customer['token'],expected=400)
+        cancelled=self.req('/api/bookings/'+second+'/cancel','POST',{'reason':'TEST plans'},token=customer['token'])['bookings']
+        self.assertEqual(next(b for b in cancelled if b['id']==second)['cancelReason'],'TEST plans')
+        third=next(b['id'] for b in cancelled if b['status']=='pending')
+        rejected=self.req('/api/sitter/bookings/'+third+'/reject','POST',{},token=sitter['token'])['bookings']
+        self.assertEqual(next(b for b in rejected if b['id']==third)['cancelledBy'],'sitter')
+        # A blocked sitter leaves the catalog and cannot receive new orders.
+        self.req('/api/admin/users/'+sitter['userId'],'PUT',{'blocked':True},admin=True)
+        try:
+            order(['p1'],start=10,end=11,request='r9',status=409)
+        finally:
+            self.req('/api/admin/users/'+sitter['userId'],'PUT',{'blocked':False},admin=True)
+
+    def test_home_visit_needs_an_address_and_serves_one_client_at_a_time(self):
+        from datetime import timedelta
+        import marketplace
+        sitter,customer=self.marketplace_pair('03',[{'type':'homeVisit','pets':['cat'],'price':50000,'active':True}])
+        listing=sitter['userId']+'.homeVisit'
+        entry=self.req('/api/sitters/'+listing)['sitter']
+        self.assertEqual((entry['pets'],entry['capacity'],entry['location']),(['Mushuk','Boshqa'],3,None))
+        day=marketplace.today()
+        body={'sitter':listing,'petIds':['p1','p2'],'from':day.isoformat(),'to':(day+timedelta(days=1)).isoformat(),'requestId':'v1'}
+        self.req('/api/bookings','POST',body,token=customer['token'],expected=400)
+        address={'address':'TEST home','latitude':41.31,'longitude':69.28}
+        made=self.req('/api/bookings','POST',{**body,'address':address},token=customer['token'])['bookings'][0]
+        self.assertEqual(made['address'],{'address':'TEST home','lat':41.31,'lon':69.28})
+        self.req('/api/bookings','POST',{**body,'address':address,'petIds':['p3'],'requestId':'v2'},token=customer['token'],expected=409)
+
+    def test_customer_and_sitter_chat_in_a_listing_thread(self):
+        sitter,customer=self.marketplace_pair('04')
+        listing=sitter['userId']+'.boarding'
+        stranger=self.login('998900030998')
+        reply={'customer':customer['userId'],'sitter':listing,'text':'TEST reply','requestId':'a1'}
+        self.assertEqual(self.req('/api/sitter/messages',token=sitter['token']),{'customers':{},'messages':[]})
+        self.req('/api/sitter/messages','POST',reply,token=sitter['token'],expected=403)      # the client writes first
+        self.req('/api/messages','POST',{'sitter':listing,'text':'TEST self'},token=sitter['token'],expected=400)
+        self.req('/api/messages','POST',{'sitter':listing,'text':'TEST hello','requestId':'a1'},token=customer['token'])
+        inbox=self.req('/api/sitter/messages',token=sitter['token'])
+        self.assertEqual(inbox['customers'][customer['userId']]['name'],'Client Real')
+        self.assertEqual([(m['text'],m['mine'],m['customer']) for m in inbox['messages']],
+                         [('TEST hello',False,customer['userId'])])
+        self.req('/api/sitter/messages','POST',reply,token=stranger['token'],expected=400)    # not the listing owner
+        sent=self.req('/api/sitter/messages','POST',reply,token=sitter['token'])
+        self.assertEqual(len(self.req('/api/sitter/messages','POST',reply,token=sitter['token'])['messages']),2)
+        self.assertEqual([m['mine'] for m in sent['messages']],[False,True])
+        thread=self.req('/api/messages',token=customer['token'])['messages']
+        self.assertEqual([(m['text'],m['mine'],m['sitter']) for m in thread],
+                         [('TEST hello',True,listing),('TEST reply',False,listing)])
+        self.assertEqual(self.req('/api/sitter/messages',token=stranger['token'])['messages'],[])
+        self.req('/api/admin/users/'+customer['userId']+'/messages','POST',{'sitter':listing,'text':'TEST operator'},admin=True,expected=403)
 
     def test_address_identity_is_unambiguous_without_blocking_legacy_profile_edits(self):
         owner=self.login('998900010316')

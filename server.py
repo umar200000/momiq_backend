@@ -4,6 +4,8 @@ from request_logging import access_record
 import service_area
 import sitter_availability
 import profile_export
+import marketplace
+from marketplace import Rejected
 from media_validation import MediaBusy, validate_photo as photo
 import hashlib
 import hmac
@@ -85,6 +87,7 @@ def setup():
         CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, actor TEXT, action TEXT, target TEXT, time TEXT);
         CREATE TABLE IF NOT EXISTS attempts(key TEXT PRIMARY KEY, count INTEGER, reset REAL);
         """)
+        marketplace.setup(con)
         for row in con.execute("SELECT id,account FROM users WHERE id NOT IN (SELECT user_id FROM user_roles)").fetchall():
             account = json.loads(row['account'])
             role = 'sitter' if account.get('sitterProfile') is not None else 'customer'
@@ -97,12 +100,19 @@ def setup():
             if os.name != "nt":
                 (DATA / "admin-login.txt").chmod(0o600)
 
+def operator_contacts(con):
+    """Contacts entered by an operator; real sitters come from published listings."""
+    return [dict(json.loads(r['profile']), id=r['id']) for r in con.execute('SELECT id,profile FROM sitters WHERE active=1 ORDER BY id')]
+
 def sitter_profiles():
     with db() as con:
-        return [dict(json.loads(r['profile']), id=r['id']) for r in con.execute('SELECT id,profile FROM sitters WHERE active=1 ORDER BY id')]
+        return operator_contacts(con) + marketplace.catalog(con)
 
 def sitter_names():
-    return {s['id']: s.get('name', '') for s in sitter_profiles()}
+    # Includes paused listings so saved sitters and existing chats stay valid.
+    with db() as con:
+        return {**{s['id']: s.get('name', '') for s in operator_contacts(con)},
+                **marketplace.names(con, active_only=False)}
 
 def string(value, limit=100):
     if not isinstance(value, str) or len(value) > limit:
@@ -131,7 +141,7 @@ def validate_account(data):
     if not result["profile"]["first"] or not result["profile"]["last"]:
         raise ValueError("Ism va familiya majburiy")
     fav = data.get("favorites", [])
-    if not isinstance(fav, list) or len(fav)>500 or not all(isinstance(x,str) and len(x)<=100 for x in fav) or (fav and not set(fav).issubset(sitter_names())):
+    if not isinstance(fav, list) or len(fav)>500 or not all(isinstance(x,str) and len(x)<=100 for x in fav):
         raise ValueError("Enaga noto‘g‘ri")
     result["favorites"] = list(dict.fromkeys(fav))
     addresses = data.get("addresses", [])
@@ -226,6 +236,10 @@ def prepare_account_write(con,uid,account,incoming):
     if not row: raise ApiError(404,'Mijoz topilmadi')
     previous = json.loads(row[0])
     sitter_availability.preserve_omitted(previous,account,incoming)
+    # A saved sitter whose listing was removed later must not block other profile edits.
+    added = set(account.get('favorites',[]))-set(previous.get('favorites',[]))
+    if added and not added.issubset(sitter_names()):
+        raise ValueError('Enaga noto‘g‘ri')
     sitter = account.get('sitterProfile')
     if sitter is not None:
         before = previous.get('sitterProfile')
@@ -398,6 +412,12 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/sitters" and self.command == "GET":
                 self.reply(200, {"sitters": sitter_profiles()})
                 return
+            if path.startswith("/api/sitters/") and self.command == "GET":
+                found = marketplace.catalog(con, only=path[len("/api/sitters/"):])
+                if not found:
+                    raise ApiError(404, "Enaga topilmadi")
+                self.reply(200, {"sitter": found[0]})
+                return
             if path == "/api/auth/login" and self.command == "POST":
                 if not DEV_LOGIN:
                     raise ApiError(503, "SMS orqali kirish hali ulanmagan. Keyinroq urinib ko‘ring.")
@@ -498,6 +518,51 @@ class Handler(BaseHTTPRequestHandler):
                 con.commit()
                 self.reply(200,{'listings':items})
                 return
+            if path == '/api/bookings' and self.command in ('GET','POST'):
+                created = None
+                if self.command == 'POST':
+                    data = self.body()
+                    passports = data.get('petPassports')
+                    if isinstance(passports,dict):
+                        for value in passports.values(): photo(value)
+                    self.begin_write(con,user,role)
+                    created = marketplace.create(con,user,data,lambda value:value,
+                        lambda address: service_area.require(AREA,address,'production' if PRODUCTION else 'local'))
+                result = {'bookings':marketplace.for_customer(con,user)}
+                if created: result['id'] = created
+                con.commit()
+                self.reply(200,result)
+                return
+            booking = re.fullmatch(r'/api/(sitter/)?bookings/(B[A-F0-9]{12})/([a-z]+)',path)
+            if booking and self.command == 'POST':
+                sitter_side, booking_id, action = booking.groups()
+                if action not in (('accept','reject','complete') if sitter_side else ('cancel','review')):
+                    raise ApiError(404,'Topilmadi')
+                data = self.body()
+                self.begin_write(con,user,role)
+                marketplace.change(con,booking_id,user,action,data)
+                result = marketplace.for_sitter(con,user) if sitter_side else marketplace.for_customer(con,user)
+                con.commit()
+                self.reply(200,{'bookings':result})
+                return
+            if path == '/api/sitter/bookings' and self.command == 'GET':
+                result = marketplace.for_sitter(con,user)
+                con.commit()
+                self.reply(200,{'bookings':result})
+                return
+            if path == '/api/sitter/reviews' and self.command == 'GET':
+                result = marketplace.reviews(con,user)
+                con.commit()
+                self.reply(200,{'reviews':result})
+                return
+            if path == '/api/sitter/messages' and self.command == 'GET':
+                result = self.sitter_messages(con,user)
+                con.commit()
+                self.reply(200,result)
+                return
+            if path == '/api/sitter/messages' and self.command == 'POST':
+                self.sitter_reply(con,user,self.body())
+                return
             if path == "/api/messages" and self.command == "GET":
                 messages=self.messages(con,user)
                 con.commit()
@@ -594,9 +659,57 @@ class Handler(BaseHTTPRequestHandler):
         con.commit()
         self.reply(200,{'ok':True})
 
+    def sitter_messages(self,con,sitter):
+        """Threads of the sitter's own listings, seen from the sitter's side."""
+        rows = con.execute('SELECT * FROM messages WHERE substr(sitter,1,?)=? ORDER BY time,id',
+                           (len(sitter)+1,sitter+'.')).fetchall()
+        customers = {}
+        for uid in {r['user_id'] for r in rows}:
+            found = con.execute('SELECT account,blocked FROM users WHERE id=?',(uid,)).fetchone()
+            account = json.loads(found['account']) if found else {}
+            customers[uid] = {'name':marketplace.person(account) or 'Mijoz',
+                              'photo':(account.get('profile') or {}).get('photo'),
+                              'blocked':bool(found and found['blocked'])}
+        return {'customers':customers,'messages':[
+            {'id':r['id'],'customer':r['user_id'],'sitter':r['sitter'],'mine':not r['mine'],
+             'text':'Xabar o‘chirildi' if r['deleted'] else r['text'],
+             'image':None if r['deleted'] else r['image'],'time':r['time']} for r in rows]}
+
+    def sitter_reply(self,con,sitter,data):
+        listing = marketplace.parse_id(data.get('sitter'))
+        customer = data.get('customer')
+        if not listing or listing[0]!=sitter or not isinstance(customer,str) or not re.fullmatch(r'[a-f0-9]{1,64}',customer):
+            raise ValueError('Suhbat topilmadi')
+        text = string(data.get('text',''),4000)
+        image = photo(data.get('image'))
+        if not text and not image: raise ValueError('Xabar yoki rasm kiriting')
+        # Customer and sitter retries share one unique column; keep their IDs apart.
+        request_id = 's:'+string(data.get('requestId',secrets.token_hex(16)),90)
+        self.begin_write(con,sitter,'client')
+        recipient = con.execute('SELECT blocked FROM users WHERE id=?',(customer,)).fetchone()
+        if not recipient: raise ApiError(404,'Mijoz topilmadi')
+        if recipient['blocked']: raise ApiError(409,'Hisob bloklangan')
+        # A sitter answers a client who wrote or booked first, never a stranger.
+        if not (con.execute('SELECT 1 FROM messages WHERE user_id=? AND sitter=?',(customer,data['sitter'])).fetchone()
+                or con.execute('SELECT 1 FROM bookings WHERE customer_id=? AND sitter_id=?',(customer,sitter)).fetchone()):
+            raise ApiError(403,'Avval mijoz yozishi kerak')
+        existing = con.execute('SELECT * FROM messages WHERE user_id=? AND request_id=?',(customer,request_id)).fetchone()
+        if existing:
+            if existing['sitter']!=data['sitter'] or existing['text']!=text or existing['image']!=image:
+                raise ApiError(409,'So‘rov identifikatori takrorlangan')
+        else:
+            con.execute('INSERT INTO messages(id,user_id,sitter,mine,text,image,time,request_id) VALUES(?,?,?,?,?,?,?,?)',
+                        (secrets.token_hex(16),customer,data['sitter'],0,text,image,now(),request_id))
+        result = self.sitter_messages(con,sitter)
+        con.commit()
+        self.reply(200,result)
+
     def save_message(self,con,user,mine,data):
         sitter = data.get('sitter')
         if sitter not in sitter_names(): raise ValueError('Enaga topilmadi')
+        listing = marketplace.parse_id(sitter)
+        if listing and not mine: raise ApiError(403,'Haqiqiy enaga nomidan yozib bo‘lmaydi')
+        if listing and listing[0]==user: raise ValueError('O‘zingizga yozib bo‘lmaydi')
         text = string(data.get('text',''),4000)
         image = photo(data.get('image'))
         if not text and not image: raise ValueError('Xabar yoki rasm kiriting')
@@ -633,7 +746,7 @@ class Handler(BaseHTTPRequestHandler):
             status,message,outcome = 503,str(e),'rejected'
         except MediaBusy as e:
             status,message,outcome = 503,str(e),'media_busy'
-        except (ApiError,request_json.BodyError) as e:
+        except (ApiError,request_json.BodyError,Rejected) as e:
             status,message,outcome = e.status,e.message,'rejected'
         except (ValueError,KeyError,TypeError):
             status,message,outcome = 400,'Ma’lumotlarni tekshiring','invalid_input'
