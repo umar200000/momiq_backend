@@ -645,6 +645,25 @@ class ApiTests(unittest.TestCase):
         self.req('/api/bookings/'+again+'/cancel','POST',{'reason':'TEST'},token=customer['token'])
         self.req('/api/sitter/messages','POST',{'booking':again,'text':'TEST late'},token=sitter['token'],expected=403)
 
+    def test_signing_in_again_finds_the_registered_account_in_either_role(self):
+        sitter,customer=self.marketplace_pair('08')
+        phone=self.req('/api/me',token=sitter['token'])['phone']
+        before=self.req('/api/me',token=sitter['token'])['account']
+        self.assertEqual(len(before['sitterProfile']['homePhotos']),4)
+        self.req('/api/auth/logout','POST',{},token=sitter['token'])
+        self.req('/api/me',token=sitter['token'],expected=401)
+        for role in ('sitter','customer','sitter'):
+            again=self.req('/api/auth/login','POST',{'phone':'+'+phone,'code':'111111','role':role})
+            self.assertEqual(again['userId'],sitter['userId'])
+            self.assertEqual(again['account'],before)
+        # Saving from the customer side without the sitter profile keeps it.
+        for lost in ({},{'sitterProfile':None}):
+            edited={k:v for k,v in before.items() if k!='sitterProfile'}|lost|{'language':'ru'}
+            saved=self.req('/api/me','PUT',edited,token=again['token'])['account']
+            self.assertEqual(saved['sitterProfile'],before['sitterProfile'])
+            self.assertEqual(saved['language'],'ru')
+        self.assertTrue(any(s.get('sitterId')==sitter['userId'] for s in self.req('/api/sitters')['sitters']))
+
     def test_operator_ends_an_order_with_a_note_and_sets_the_support_contact(self):
         sitter,customer=self.marketplace_pair('07')
         listing=sitter['userId']+'.boarding'

@@ -235,6 +235,11 @@ def prepare_account_write(con,uid,account,incoming):
     row = con.execute('SELECT account FROM users WHERE id=?',(uid,)).fetchone()
     if not row: raise ApiError(404,'Mijoz topilmadi')
     previous = json.loads(row[0])
+    if account.get('sitterProfile') is None and isinstance(previous.get('sitterProfile'),dict):
+        # A write from the customer side, or from a client that lost its copy,
+        # must not erase the sitter profile: without it the next sign-in would
+        # ask a registered sitter to register again and hide their listings.
+        account['sitterProfile'] = previous['sitterProfile']
     sitter_availability.preserve_omitted(previous,account,incoming)
     # A saved sitter whose listing was removed later must not block other profile edits.
     added = set(account.get('favorites',[]))-set(previous.get('favorites',[]))
@@ -366,7 +371,7 @@ class Handler(BaseHTTPRequestHandler):
         return [{"id": r["id"], "sitter": r["sitter"], "booking": r["booking"], "mine": bool(r["mine"]),
                  "text": "Xabar o‘chirildi" if r["deleted"] else r["text"],
                  "image": None if r["deleted"] else r["image"], "time": r["time"]}
-                for r in con.execute("SELECT * FROM messages WHERE user_id=? ORDER BY time,id", (user,))]
+                for r in con.execute("SELECT * FROM messages WHERE user_id=? ORDER BY time,rowid", (user,))]
     def handle_request(self):
         if len(self.path.encode("utf-8")) > 4096:
             raise ApiError(414,"So‘rov manzili juda uzun")
@@ -705,7 +710,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def sitter_messages(self,con,sitter):
         """Threads of the sitter's own listings, seen from the sitter's side."""
-        rows = con.execute('SELECT * FROM messages WHERE substr(sitter,1,?)=? ORDER BY time,id',
+        rows = con.execute('SELECT * FROM messages WHERE substr(sitter,1,?)=? ORDER BY time,rowid',
                            (len(sitter)+1,sitter+'.')).fetchall()
         customers = {}
         for uid in {r['user_id'] for r in rows}:

@@ -394,7 +394,7 @@ def admin_detail(con, booking):
         'customer': {**(data.get('customer') or {}), 'photo': _photos(con, [row])[row['customer_id']]},
         'messages': [{'id': m['id'], 'fromCustomer': bool(m['mine']), 'deleted': bool(m['deleted']),
                       'text': '' if m['deleted'] else m['text'], 'image': None if m['deleted'] else m['image'], 'time': m['time']}
-                     for m in con.execute('SELECT * FROM messages WHERE booking=? ORDER BY time,id', (booking,))],
+                     for m in con.execute('SELECT * FROM messages WHERE booking=? ORDER BY time,rowid', (booking,))],
     }
 
 
