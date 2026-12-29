@@ -490,12 +490,34 @@ class ApiTests(unittest.TestCase):
         before=self.req('/api/sync',token=customer['token'])['orders']
         accepted=self.req('/api/sitter/bookings/'+booking+'/accept','POST',{},token=sitter['token'])['bookings']
         self.assertNotEqual(self.req('/api/sync',token=customer['token'])['orders'],before)
-        self.assertEqual(next(b for b in accepted if b['id']==booking)['status'],'active')
-        self.req('/api/sitter/bookings/'+booking+'/accept','POST',{},token=sitter['token'],expected=409)
-        self.req('/api/sitter/bookings/'+booking+'/complete','POST',{},token=sitter['token'],expected=409)   # starts tomorrow
+        self.assertEqual(next(b for b in accepted if b['id']==booking)['status'],'accepted')
+        step='/api/sitter/bookings/'+booking
+        shots=home_photos(2)
+        self.req(step+'/accept','POST',{},token=sitter['token'],expected=409)
+        self.req(step+'/complete','POST',{},token=sitter['token'],expected=409)   # an earlier app build
+        self.req(step+'/handover','POST',{'photos':shots},token=sitter['token'],expected=409)   # the pet is not taken yet
+        self.req(step+'/receive','POST',{'photos':shots},token=sitter['token'],expected=409)    # starts tomorrow
         with server.db() as con:
             con.execute('UPDATE bookings SET start=? WHERE id=?',(day.isoformat(),booking))
-        self.req('/api/sitter/bookings/'+booking+'/complete','POST',{},token=sitter['token'])
+        # Taking the pet needs one to five real photos and is the sitter's step alone.
+        for bad in ({},{'photos':[]},{'photos':home_photos(6)},{'photos':['not a photo']},{'photos':[None]}):
+            self.req(step+'/receive','POST',bad,token=sitter['token'],expected=400)
+        self.req('/api/bookings/'+booking+'/receive','POST',{'photos':shots},token=customer['token'],expected=404)
+        self.req(step+'/receive','POST',{'photos':shots},token=customer['token'],expected=404)
+        taken=next(b for b in self.req(step+'/receive','POST',{'photos':shots},token=sitter['token'])['bookings'] if b['id']==booking)
+        self.assertEqual((taken['status'],taken['received']['count'],'photos' in taken['received']),('active',2,False))
+        self.assertTrue(taken['accepted'] <= taken['received']['time'])
+        self.req(step+'/receive','POST',{'photos':shots},token=sitter['token'],expected=409)
+        self.req(path+'/cancel','POST',{'reason':'TEST'},token=customer['token'],expected=409)   # the sitter has the pet
+        self.req(step+'/handover','POST',{'photos':[]},token=sitter['token'],expected=400)
+        done=next(b for b in self.req(step+'/handover','POST',{'photos':shots[:1]},token=sitter['token'])['bookings'] if b['id']==booking)
+        self.assertEqual((done['status'],done['returned']['count']),('completed',1))
+        # The photos come with the single order, to its two parties only.
+        for url,token in ((path,customer['token']),(step,sitter['token'])):
+            whole=self.req(url,token=token)['booking']
+            self.assertEqual((whole['received']['photos'],whole['returned']['photos']),(shots,shots[:1]))
+        self.req(path,token=sitter['token'],expected=404)
+        self.req(step,token=customer['token'],expected=404)
         self.req(path+'/cancel','POST',{'reason':'TEST'},token=customer['token'],expected=409)
         self.req(path+'/review','POST',{'stars':6},token=customer['token'],expected=400)
         reviewed=self.req(path+'/review','POST',{'stars':4,'text':'TEST review'},token=customer['token'])['bookings']
@@ -508,12 +530,21 @@ class ApiTests(unittest.TestCase):
         self.assertEqual((seen['customer']['phone'],seen['sitterName'],seen['sitterPhone'],seen['sitterId']),
                          ('998900030202','Sitter Real','998900030201',sitter['userId']))
         self.assertNotIn('photo',json.dumps(seen))
+        self.assertTrue(seen['accepted'] <= seen['received'] <= seen['returned'])
+        self.req('/api/admin/bookings/'+booking,token=customer['token'],expected=401)
+        whole=self.req('/api/admin/bookings/'+booking,admin=True)['booking']
+        self.assertEqual((whole['received']['photos'],whole['returned']['photos'],whole['customer']['phone'],whole['sitterPhone'],whole['messages']),
+                         (shots,shots[:1],'998900030202','998900030201',[]))
+        self.assertTrue(whole['pets'][0]['photo'])
+        self.req('/api/admin/bookings/B000000000000',admin=True,expected=404)
         detail=self.req('/api/sitters/'+listing)['sitter']
         self.assertEqual((detail['rating'],detail['reviews'],detail['reviewList'][0]['text'],detail['reviewList'][0]['author']),
                          (4.0,1,'TEST review','Client'))
         self.assertEqual(self.req('/api/sitter/reviews',token=sitter['token'])['reviews'][0]['stars'],4)
         second=next(b['id'] for b in reviewed if b['id']!=booking and b['status']=='pending')
         self.req('/api/bookings/'+second+'/cancel','POST',{'reason':''},token=customer['token'],expected=400)
+        # An accepted order can still be cancelled until the sitter takes the pet.
+        self.req('/api/sitter/bookings/'+second+'/accept','POST',{},token=sitter['token'])
         cancelled=self.req('/api/bookings/'+second+'/cancel','POST',{'reason':'TEST plans'},token=customer['token'])['bookings']
         self.assertEqual(next(b for b in cancelled if b['id']==second)['cancelReason'],'TEST plans')
         third=next(b['id'] for b in cancelled if b['status']=='pending')
@@ -541,7 +572,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(made['address'],{'address':'TEST home','lat':41.31,'lon':69.28})
         self.req('/api/bookings','POST',{**body,'address':address,'petIds':['p3'],'requestId':'v2'},token=customer['token'],expected=409)
 
-    def test_customer_and_sitter_chat_in_a_listing_thread(self):
+    def test_each_order_has_its_own_chat_from_acceptance_to_handover(self):
         sitter,customer=self.marketplace_pair('04')
         listing=sitter['userId']+'.boarding'
         stranger=self.login('998900030998')
@@ -570,17 +601,58 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(len(self.req('/api/sitter/messages','POST',reply,token=sitter['token'])['messages']),2)
         self.assertEqual([m['mine'] for m in sent['messages']],[False,True])
         thread=self.req('/api/messages',token=customer['token'])['messages']
-        self.assertEqual([(m['text'],m['mine'],m['sitter']) for m in thread],
-                         [('TEST hello',True,listing),('TEST reply',False,listing)])
+        self.assertEqual([(m['text'],m['mine'],m['sitter'],m['booking']) for m in thread],
+                         [('TEST hello',True,listing,booking),('TEST reply',False,listing,booking)])
         self.assertEqual(self.req('/api/sitter/messages',token=stranger['token'])['messages'],[])
         self.req('/api/admin/users/'+customer['userId']+'/messages','POST',{'sitter':listing,'text':'TEST operator'},admin=True,expected=403)
-        # The chat stays open after the care is finished and closes when the accepted order is cancelled.
-        self.req('/api/sitter/bookings/'+booking+'/complete','POST',{},token=sitter['token'])
-        self.req('/api/messages','POST',{'sitter':listing,'text':'TEST thanks','requestId':'a2'},token=customer['token'])
+        # Apps name the order. It stays open while the sitter has the pet.
+        shots=home_photos(1)
+        self.req('/api/sitter/bookings/'+booking+'/receive','POST',{'photos':shots},token=sitter['token'])
+        self.req('/api/messages','POST',{'booking':booking,'text':'TEST care','requestId':'a2'},token=customer['token'])
+        self.req('/api/sitter/messages','POST',{'booking':booking,'text':'TEST fine','requestId':'a2'},token=sitter['token'])
+        self.req('/api/messages','POST',{'booking':booking,'text':'TEST x'},token=stranger['token'],expected=404)
+        self.req('/api/sitter/messages','POST',{'booking':booking,'text':'TEST x'},token=stranger['token'],expected=404)
+        self.req('/api/sitter/messages','POST',{'booking':booking,'text':'TEST x'},token=customer['token'],expected=404)
+        # The handover ends the chat for both; what was written stays readable.
+        self.req('/api/sitter/bookings/'+booking+'/handover','POST',{'photos':shots},token=sitter['token'])
+        ended='Buyurtma tugagan, bu chatga yozib bo‘lmaydi'
+        self.assertEqual(self.req('/api/messages','POST',{'booking':booking,'text':'TEST late','requestId':'a3'},token=customer['token'],expected=403)['error'],ended)
+        self.assertEqual(self.req('/api/sitter/messages','POST',{'booking':booking,'text':'TEST late','requestId':'a3'},token=sitter['token'],expected=403)['error'],ended)
+        self.req('/api/messages','POST',{'sitter':listing,'text':'TEST late','requestId':'a4'},token=customer['token'],expected=403)
+        self.assertEqual([m['text'] for m in self.req('/api/messages',token=customer['token'])['messages']],
+                         ['TEST hello','TEST reply','TEST care','TEST fine'])
+        seen=self.req('/api/admin/bookings/'+booking,admin=True)['booking']['messages']
+        self.assertEqual([(m['text'],m['fromCustomer']) for m in seen],
+                         [('TEST hello',True),('TEST reply',False),('TEST care',True),('TEST fine',False)])
+        # The same pair books again: a new, empty chat once the sitter accepts.
+        again=self.req('/api/bookings','POST',{'sitter':listing,'petIds':['p1'],'from':day,'to':day,'requestId':'c2'},token=customer['token'])['id']
+        self.assertEqual(self.req('/api/messages','POST',{'booking':again,'text':'TEST early'},token=customer['token'],expected=403)['error'],closed)
+        self.req('/api/sitter/bookings/'+again+'/accept','POST',{},token=sitter['token'])
+        self.req('/api/messages','POST',{'booking':again,'text':'TEST again','requestId':'b1'},token=customer['token'])
+        self.assertEqual([m['booking'] for m in self.req('/api/sitter/messages',token=sitter['token'])['messages']],[booking]*4+[again])
+        self.assertEqual(len(self.req('/api/admin/bookings/'+again,admin=True)['booking']['messages']),1)
+        # A cancelled order closes its chat too.
+        self.req('/api/bookings/'+again+'/cancel','POST',{'reason':'TEST'},token=customer['token'])
+        self.req('/api/sitter/messages','POST',{'booking':again,'text':'TEST late'},token=sitter['token'],expected=403)
+
+    def test_earlier_data_moves_to_the_new_stages_and_order_chats(self):
+        sitter,customer=self.marketplace_pair('06')
+        listing=sitter['userId']+'.boarding'
+        import marketplace
+        day=marketplace.today().isoformat()
+        booking=self.req('/api/bookings','POST',{'sitter':listing,'petIds':['p1'],'from':day,'to':day},token=customer['token'])['id']
         with server.db() as con:
-            con.execute("UPDATE bookings SET status='cancelled' WHERE id=?",(booking,))
-        self.req('/api/messages','POST',{'sitter':listing,'text':'TEST late','requestId':'a3'},token=customer['token'],expected=403)
-        self.assertEqual(len(self.req('/api/messages',token=customer['token'])['messages']),3)
+            # As an earlier release left it: "active" meant accepted, and the chat had no order.
+            con.execute("UPDATE bookings SET status='active' WHERE id=?",(booking,))
+            con.execute("INSERT INTO messages(id,user_id,sitter,mine,text,time) VALUES('m1',?,?,1,'TEST old','2026-01-01')",(customer['userId'],listing))
+        server.setup()
+        server.setup()
+        mine=self.req('/api/bookings',token=customer['token'])['bookings'][0]
+        self.assertEqual(mine['status'],'accepted')
+        self.assertEqual([(m['text'],m['booking']) for m in self.req('/api/messages',token=customer['token'])['messages']],[('TEST old',booking)])
+        self.req('/api/sitter/bookings/'+booking+'/receive','POST',{'photos':home_photos(1)},token=sitter['token'])
+        server.setup()
+        self.assertEqual(self.req('/api/bookings',token=customer['token'])['bookings'][0]['status'],'active')
 
     def test_address_identity_is_unambiguous_without_blocking_legacy_profile_edits(self):
         owner=self.login('998900010316')

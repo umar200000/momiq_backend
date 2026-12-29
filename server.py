@@ -363,7 +363,7 @@ class Handler(BaseHTTPRequestHandler):
     def audit(self, con, action, target):
         con.execute("INSERT INTO audit(actor,action,target,time) VALUES(?,?,?,?)", ("admin",action,target,now()))
     def messages(self, con, user):
-        return [{"id": r["id"], "sitter": r["sitter"], "mine": bool(r["mine"]),
+        return [{"id": r["id"], "sitter": r["sitter"], "booking": r["booking"], "mine": bool(r["mine"]),
                  "text": "Xabar o‘chirildi" if r["deleted"] else r["text"],
                  "image": None if r["deleted"] else r["image"], "time": r["time"]}
                 for r in con.execute("SELECT * FROM messages WHERE user_id=? ORDER BY time,id", (user,))]
@@ -518,6 +518,14 @@ class Handler(BaseHTTPRequestHandler):
                 con.commit()
                 self.reply(200,{'listings':items})
                 return
+            detail = re.fullmatch(r'/api/(admin/|sitter/)?bookings/(B[A-F0-9]{12})',path)
+            if detail and self.command == 'GET':
+                side, booking_id = detail.groups()
+                result = (marketplace.admin_detail(con,booking_id) if side == 'admin/'
+                          else marketplace.one(con,booking_id,user,side == 'sitter/'))
+                con.commit()
+                self.reply(200,{'booking':result})
+                return
             if path == '/api/admin/bookings' and self.command == 'GET':
                 result = marketplace.for_admin(con)
                 con.commit()
@@ -541,11 +549,13 @@ class Handler(BaseHTTPRequestHandler):
             booking = re.fullmatch(r'/api/(sitter/)?bookings/(B[A-F0-9]{12})/([a-z]+)',path)
             if booking and self.command == 'POST':
                 sitter_side, booking_id, action = booking.groups()
-                if action not in (('accept','reject','complete') if sitter_side else ('cancel','review')):
+                if sitter_side and action == 'complete':
+                    raise ApiError(409,'Ilovani yangilang: hayvonni topshirish endi rasm bilan tasdiqlanadi')
+                if action not in (('accept','reject','receive','handover') if sitter_side else ('cancel','review')):
                     raise ApiError(404,'Topilmadi')
                 data = self.body()
                 self.begin_write(con,user,role)
-                marketplace.change(con,booking_id,user,action,data)
+                marketplace.change(con,booking_id,user,action,data,photo)
                 result = marketplace.for_sitter(con,user) if sitter_side else marketplace.for_customer(con,user)
                 con.commit()
                 self.reply(200,{'bookings':result})
@@ -681,39 +691,46 @@ class Handler(BaseHTTPRequestHandler):
                               'photo':(account.get('profile') or {}).get('photo'),
                               'blocked':bool(found and found['blocked'])}
         return {'customers':customers,'messages':[
-            {'id':r['id'],'customer':r['user_id'],'sitter':r['sitter'],'mine':not r['mine'],
+            {'id':r['id'],'customer':r['user_id'],'sitter':r['sitter'],'booking':r['booking'],'mine':not r['mine'],
              'text':'Xabar o‘chirildi' if r['deleted'] else r['text'],
              'image':None if r['deleted'] else r['image'],'time':r['time']} for r in rows]}
 
     def sitter_reply(self,con,sitter,data):
-        listing = marketplace.parse_id(data.get('sitter'))
-        customer = data.get('customer')
-        if not listing or listing[0]!=sitter or not isinstance(customer,str) or not re.fullmatch(r'[a-f0-9]{1,64}',customer):
-            raise ValueError('Suhbat topilmadi')
+        booking = data.get('booking')
+        if booking is None:
+            # Earlier app builds name the customer and the listing.
+            listing = marketplace.parse_id(data.get('sitter'))
+            customer = data.get('customer')
+            if not listing or listing[0]!=sitter or not isinstance(customer,str) or not re.fullmatch(r'[a-f0-9]{1,64}',customer):
+                raise ValueError('Suhbat topilmadi')
         text = string(data.get('text',''),4000)
         image = photo(data.get('image'))
         if not text and not image: raise ValueError('Xabar yoki rasm kiriting')
         # Customer and sitter retries share one unique column; keep their IDs apart.
         request_id = 's:'+string(data.get('requestId',secrets.token_hex(16)),90)
         self.begin_write(con,sitter,'client')
+        if booking is None:
+            thread = data['sitter']
+            booking = marketplace.require_chat(con,customer,thread)
+        else:
+            booking, customer, thread = marketplace.chat_of(con,booking,sitter,True)
         recipient = con.execute('SELECT blocked FROM users WHERE id=?',(customer,)).fetchone()
         if not recipient: raise ApiError(404,'Mijoz topilmadi')
         if recipient['blocked']: raise ApiError(409,'Hisob bloklangan')
-        marketplace.require_chat(con,customer,data['sitter'])
         existing = con.execute('SELECT * FROM messages WHERE user_id=? AND request_id=?',(customer,request_id)).fetchone()
         if existing:
-            if existing['sitter']!=data['sitter'] or existing['text']!=text or existing['image']!=image:
+            if existing['sitter']!=thread or existing['text']!=text or existing['image']!=image:
                 raise ApiError(409,'So‘rov identifikatori takrorlangan')
         else:
-            con.execute('INSERT INTO messages(id,user_id,sitter,mine,text,image,time,request_id) VALUES(?,?,?,?,?,?,?,?)',
-                        (secrets.token_hex(16),customer,data['sitter'],0,text,image,now(),request_id))
+            con.execute('INSERT INTO messages(id,user_id,sitter,mine,text,image,time,request_id,booking) VALUES(?,?,?,?,?,?,?,?,?)',
+                        (secrets.token_hex(16),customer,thread,0,text,image,now(),request_id,booking))
         result = self.sitter_messages(con,sitter)
         con.commit()
         self.reply(200,result)
 
     def save_message(self,con,user,mine,data):
-        sitter = data.get('sitter')
-        if sitter not in sitter_names(): raise ValueError('Enaga topilmadi')
+        sitter, booking = data.get('sitter'), data.get('booking') if mine else None
+        if booking is None and sitter not in sitter_names(): raise ValueError('Enaga topilmadi')
         listing = marketplace.parse_id(sitter)
         if listing and not mine: raise ApiError(403,'Haqiqiy enaga nomidan yozib bo‘lmaydi')
         if listing and listing[0]==user: raise ValueError('O‘zingizga yozib bo‘lmaydi')
@@ -725,7 +742,8 @@ class Handler(BaseHTTPRequestHandler):
         sender = self.auth(con,'client' if mine else 'admin')
         if mine and sender!=user:
             raise ApiError(401,'Qayta kiring')
-        if listing: marketplace.require_chat(con,user,sitter)
+        if booking is not None: booking, _, sitter = marketplace.chat_of(con,booking,user,False)
+        elif listing: booking = marketplace.require_chat(con,user,sitter)
         if not mine:
             recipient = con.execute('SELECT blocked FROM users WHERE id=?',(user,)).fetchone()
             if not recipient: raise ApiError(404,'Mijoz topilmadi')
@@ -736,8 +754,8 @@ class Handler(BaseHTTPRequestHandler):
                     or existing['text'] != text or existing['image'] != image):
                 raise ApiError(409,'So‘rov identifikatori takrorlangan')
         else:
-            con.execute('INSERT INTO messages(id,user_id,sitter,mine,text,image,time,request_id) VALUES(?,?,?,?,?,?,?,?)',
-                        (secrets.token_hex(16),user,sitter,int(mine),text,image,now(),request_id))
+            con.execute('INSERT INTO messages(id,user_id,sitter,mine,text,image,time,request_id,booking) VALUES(?,?,?,?,?,?,?,?,?)',
+                        (secrets.token_hex(16),user,sitter,int(mine),text,image,now(),request_id,booking))
             if not mine: self.audit(con,'reply',user)
         result = self.messages(con,user)
         con.commit()

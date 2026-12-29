@@ -1,7 +1,10 @@
 """Catalog, bookings and reviews built from real sitter accounts.
 
 A catalog entry is one published listing: `<sitter user id>.<service type>`.
-Bookings are requests without payment: pending -> active -> completed, or cancelled.
+Bookings are requests without payment:
+pending -> accepted (the sitter agreed) -> active (the sitter took the pet, with
+photos) -> completed (the pet was handed back, with photos), or cancelled.
+Each booking has its own chat, open while it is accepted or active.
 """
 import json
 import math
@@ -11,7 +14,9 @@ from datetime import date, datetime, timedelta, timezone
 
 SERVICES = ('boarding', 'homeVisit', 'personal')
 PET_NAMES = {'dog': 'It', 'cat': 'Mushuk'}
-OPEN = ('pending', 'active')
+OPEN = ('pending', 'accepted', 'active')
+CHAT_OPEN = ('accepted', 'active')
+MAX_STEP_PHOTOS = 5
 MAX_PETS = 3
 _ID = re.compile(r'([a-f0-9]{1,64})\.(boarding|homeVisit|personal)')
 
@@ -40,6 +45,21 @@ def setup(con):
     CREATE INDEX IF NOT EXISTS bookings_customer ON bookings(customer_id,created);
     CREATE INDEX IF NOT EXISTS bookings_sitter ON bookings(sitter_id,created);
     """)
+    # 'active' used to mean "the sitter agreed"; it now means the pet is in care.
+    for row in con.execute("SELECT id,data FROM bookings WHERE status='active'").fetchall():
+        if 'received' not in json.loads(row[1]):
+            con.execute("UPDATE bookings SET status='accepted' WHERE id=?", (row[0],))
+    if 'booking' not in [r[1] for r in con.execute('PRAGMA table_info(messages)')]:
+        con.execute('ALTER TABLE messages ADD COLUMN booking TEXT')
+    con.execute('CREATE INDEX IF NOT EXISTS messages_booking ON messages(booking,time)')
+    # Chats were kept per customer and listing; they belong to that pair's latest order.
+    for customer, listing in con.execute('SELECT DISTINCT user_id,sitter FROM messages WHERE booking IS NULL').fetchall():
+        target = parse_id(listing)
+        found = target and con.execute(
+            "SELECT id FROM bookings WHERE customer_id=? AND sitter_id=? AND service=? ORDER BY (status='pending'),created DESC LIMIT 1",
+            (customer, *target)).fetchone()
+        if found:
+            con.execute('UPDATE messages SET booking=? WHERE booking IS NULL AND user_id=? AND sitter=?', (found[0], customer, listing))
 
 
 def listing_id(owner, service):
@@ -246,8 +266,13 @@ def create(con, customer, data, photo, require_area):
     return booking
 
 
-def view(row, for_sitter=False, photos=None):
+def view(row, for_sitter=False, photos=None, full=False):
     data = json.loads(row['data'])
+    if not full:
+        # Lists stay light: the photos of both steps come with the single order.
+        for step in ('received', 'returned'):
+            if isinstance(data.get(step), dict):
+                data[step] = {'time': data[step].get('time'), 'count': len(data[step].get('photos') or [])}
     result = {**data, 'id': row['id'], 'status': row['status'], 'created': row['created'], 'updated': row['updated']}
     if for_sitter:
         result['customerId'] = row['customer_id']
@@ -262,13 +287,26 @@ def for_customer(con, customer):
     return [view(r) for r in con.execute('SELECT * FROM bookings WHERE customer_id=? ORDER BY created DESC', (customer,))]
 
 
-def for_sitter(con, sitter):
-    rows = con.execute('SELECT * FROM bookings WHERE sitter_id=? ORDER BY created DESC', (sitter,)).fetchall()
+def one(con, booking, user, for_sitter):
+    """One order with the photos of its steps, for its customer or its sitter."""
+    row = con.execute(f"SELECT * FROM bookings WHERE id=? AND {'sitter_id' if for_sitter else 'customer_id'}=?",
+                      (booking, user)).fetchone()
+    if not row:
+        raise Rejected(404, 'Buyurtma topilmadi')
+    return view(row, for_sitter, _photos(con, [row]) if for_sitter else None, full=True)
+
+
+def _photos(con, rows):
     photos = {}
     for customer in {r['customer_id'] for r in rows}:
         found = con.execute('SELECT account FROM users WHERE id=?', (customer,)).fetchone()
         photos[customer] = (json.loads(found[0]).get('profile') or {}).get('photo') if found else None
-    return [view(r, True, photos) for r in rows]
+    return photos
+
+
+def for_sitter(con, sitter):
+    rows = con.execute('SELECT * FROM bookings WHERE sitter_id=? ORDER BY created DESC', (sitter,)).fetchall()
+    return [view(r, True, _photos(con, rows)) for r in rows]
 
 
 def stamps(con, user):
@@ -289,14 +327,32 @@ def stamps(con, user):
 
 
 CHAT_CLOSED = 'Chat enaga buyurtmani qabul qilgach ochiladi'
+CHAT_ENDED = 'Buyurtma tugagan, bu chatga yozib bo‘lmaydi'
+
+
+def chat_of(con, booking, user, for_sitter):
+    """(booking id, customer id, listing id) of an order whose chat is open to this user.
+
+    The chat opens when the sitter accepts the request and ends when the pet is
+    handed back or the order is cancelled.
+    """
+    row = con.execute(f"SELECT * FROM bookings WHERE id=? AND {'sitter_id' if for_sitter else 'customer_id'}=?",
+                      (booking if isinstance(booking, str) else '', user)).fetchone()
+    if not row:
+        raise Rejected(404, 'Buyurtma topilmadi')
+    if row['status'] not in CHAT_OPEN:
+        raise Rejected(403, CHAT_CLOSED if row['status'] == 'pending' else CHAT_ENDED)
+    return row['id'], row['customer_id'], listing_id(row['sitter_id'], row['service'])
 
 
 def require_chat(con, customer, listing):
-    """Customer and sitter may write once the sitter has accepted an order for this listing."""
+    """The open order of this customer and listing, for apps that name the listing only."""
     owner, service = parse_id(listing)
-    if not con.execute("SELECT 1 FROM bookings WHERE customer_id=? AND sitter_id=? AND service=? AND status IN ('active','completed')",
-                       (customer, owner, service)).fetchone():
+    row = con.execute(f"SELECT id FROM bookings WHERE customer_id=? AND sitter_id=? AND service=? AND status IN ({','.join('?'*len(CHAT_OPEN))}) "
+                      'ORDER BY created DESC LIMIT 1', (customer, owner, service, *CHAT_OPEN)).fetchone()
+    if not row:
         raise Rejected(403, CHAT_CLOSED)
+    return row[0]
 
 
 def for_admin(con):
@@ -315,11 +371,43 @@ def for_admin(con):
             'customerId': row['customer_id'], 'customer': data.get('customer') or {},
             'sitterId': row['sitter_id'], 'sitterName': data.get('sitterName', ''), 'sitterPhone': row['sitter_phone'],
             'cancelReason': data.get('cancelReason'), 'cancelledBy': data.get('cancelledBy'), 'review': data.get('review'),
+            'accepted': data.get('accepted'),
+            'received': (data.get('received') or {}).get('time'), 'returned': (data.get('returned') or {}).get('time'),
         })
     return result
 
 
-def change(con, booking, actor, action, data):
+def admin_detail(con, booking):
+    """Everything about one order for the operator: both steps' photos and the chat."""
+    row = con.execute('SELECT b.*,s.phone AS sitter_phone,s.account AS sitter_account FROM bookings b '
+                      'JOIN users s ON s.id=b.sitter_id WHERE b.id=?', (booking,)).fetchone()
+    if not row:
+        raise Rejected(404, 'Buyurtma topilmadi')
+    data = json.loads(row['data'])
+    sitter = json.loads(row['sitter_account']).get('profile') or {}
+    return {
+        **{k: v for k, v in data.items() if k != 'petPassports'},
+        'id': row['id'], 'status': row['status'], 'created': row['created'], 'updated': row['updated'],
+        'service': row['service'], 'customerId': row['customer_id'], 'sitterId': row['sitter_id'],
+        'sitterPhone': row['sitter_phone'], 'sitterPhoto': sitter.get('photo'),
+        'customer': {**(data.get('customer') or {}), 'photo': _photos(con, [row])[row['customer_id']]},
+        'messages': [{'id': m['id'], 'fromCustomer': bool(m['mine']), 'deleted': bool(m['deleted']),
+                      'text': '' if m['deleted'] else m['text'], 'image': None if m['deleted'] else m['image'], 'time': m['time']}
+                     for m in con.execute('SELECT * FROM messages WHERE booking=? ORDER BY time,id', (booking,))],
+    }
+
+
+def _step(data, photo):
+    photos = data.get('photos')
+    if not isinstance(photos, list) or not 1 <= len(photos) <= MAX_STEP_PHOTOS:
+        raise Rejected(400, 'Hayvonni rasmga oling')
+    photos = [photo(p) for p in photos]
+    if not all(photos):
+        raise Rejected(400, 'Hayvonni rasmga oling')
+    return {'time': now(), 'photos': photos}
+
+
+def change(con, booking, actor, action, data, photo=lambda value: value):
     """Apply one status change inside the caller's write transaction."""
     column = 'customer_id' if action in ('cancel', 'review') else 'sitter_id'
     row = con.execute(f'SELECT * FROM bookings WHERE id=? AND {column}=?', (booking, actor)).fetchone()
@@ -334,7 +422,8 @@ def change(con, booking, actor, action, data):
             raise Rejected(400, 'Bahoni 1 dan 5 gacha tanlang')
         record['review'] = {'stars': stars, 'text': _text(data.get('text', ''), 2000, 'Fikr'), 'date': now()}
     elif action in ('cancel', 'reject'):
-        if status not in (OPEN if action == 'cancel' else ('pending',)):
+        # Once the sitter has the pet, the order ends with the handover only.
+        if status not in (('pending', 'accepted') if action == 'cancel' else ('pending',)):
             raise Rejected(409, 'Bu buyurtmani bekor qilib bo‘lmaydi')
         reason = _text(data.get('reason', ''), 1000, 'Sabab')
         if action == 'cancel' and not reason:
@@ -345,12 +434,19 @@ def change(con, booking, actor, action, data):
     elif action == 'accept':
         if status != 'pending':
             raise Rejected(409, 'Bu so‘rov allaqachon ko‘rib chiqilgan')
-        status = 'active'
-    elif action == 'complete':
-        if status != 'active':
-            raise Rejected(409, 'Faqat faol buyurtmani tugatish mumkin')
+        record['accepted'] = now()
+        status = 'accepted'
+    elif action == 'receive':
+        if status != 'accepted':
+            raise Rejected(409, 'Hayvonni faqat qabul qilingan buyurtmada qabul qilish mumkin')
         if row['start'] > today().isoformat():
             raise Rejected(409, 'Buyurtma hali boshlanmagan')
+        record['received'] = _step(data, photo)
+        status = 'active'
+    elif action == 'handover':
+        if status != 'active':
+            raise Rejected(409, 'Avval hayvonni qabul qiling')
+        record['returned'] = _step(data, photo)
         status = 'completed'
     else:
         raise Rejected(404, 'Topilmadi')
