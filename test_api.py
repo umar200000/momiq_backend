@@ -548,8 +548,18 @@ class ApiTests(unittest.TestCase):
         cancelled=self.req('/api/bookings/'+second+'/cancel','POST',{'reason':'TEST plans'},token=customer['token'])['bookings']
         self.assertEqual(next(b for b in cancelled if b['id']==second)['cancelReason'],'TEST plans')
         third=next(b['id'] for b in cancelled if b['status']=='pending')
-        rejected=self.req('/api/sitter/bookings/'+third+'/reject','POST',{},token=sitter['token'])['bookings']
-        self.assertEqual(next(b for b in rejected if b['id']==third)['cancelledBy'],'sitter')
+        self.req('/api/sitter/bookings/'+third+'/reject','POST',{},token=sitter['token'],expected=400)   # a reason is required
+        self.req('/api/sitter/bookings/'+third+'/reject','POST',{'reason':'  '},token=sitter['token'],expected=400)
+        rejected=self.req('/api/sitter/bookings/'+third+'/reject','POST',{'reason':'TEST busy'},token=sitter['token'])['bookings']
+        self.assertEqual([(b['cancelledBy'],b['cancelReason']) for b in rejected if b['id']==third],[('sitter','TEST busy')])
+        # The sitter may also cancel an order already accepted, until the pet is taken.
+        fourth=order(['p1'],start=20,end=21,request='r20')['id']
+        self.req('/api/sitter/bookings/'+fourth+'/accept','POST',{},token=sitter['token'])
+        self.req('/api/sitter/bookings/'+fourth+'/cancel','POST',{},token=sitter['token'],expected=400)
+        self.req('/api/sitter/bookings/'+fourth+'/cancel','POST',{'reason':'TEST x'},token=customer['token'],expected=404)
+        gone=self.req('/api/sitter/bookings/'+fourth+'/cancel','POST',{'reason':'TEST ill'},token=sitter['token'])['bookings']
+        self.assertEqual([(b['status'],b['cancelledBy'],b['cancelReason']) for b in gone if b['id']==fourth],[('cancelled','sitter','TEST ill')])
+        self.req('/api/sitter/bookings/'+fourth+'/cancel','POST',{'reason':'TEST again'},token=sitter['token'],expected=409)
         # A blocked sitter leaves the catalog and cannot receive new orders.
         self.req('/api/admin/users/'+sitter['userId'],'PUT',{'blocked':True},admin=True)
         try:
@@ -634,6 +644,59 @@ class ApiTests(unittest.TestCase):
         # A cancelled order closes its chat too.
         self.req('/api/bookings/'+again+'/cancel','POST',{'reason':'TEST'},token=customer['token'])
         self.req('/api/sitter/messages','POST',{'booking':again,'text':'TEST late'},token=sitter['token'],expected=403)
+
+    def test_operator_ends_an_order_with_a_note_and_sets_the_support_contact(self):
+        sitter,customer=self.marketplace_pair('07')
+        listing=sitter['userId']+'.boarding'
+        import marketplace
+        day=marketplace.today().isoformat()
+        def book(key):
+            return self.req('/api/bookings','POST',{'sitter':listing,'petIds':['p1'],'from':day,'to':day,'requestId':key},token=customer['token'])['id']
+        care=book('k1')
+        self.req('/api/sitter/bookings/'+care+'/accept','POST',{},token=sitter['token'])
+        self.req('/api/sitter/bookings/'+care+'/receive','POST',{'photos':home_photos(1)},token=sitter['token'])
+        # With the pet in care neither party can cancel; the answer points to support.
+        for url,token in (('/api/bookings/',customer['token']),('/api/sitter/bookings/',sitter['token'])):
+            self.assertIn('support',self.req(url+care+'/cancel','POST',{'reason':'TEST early'},token=token,expected=409)['error'])
+        close='/api/admin/bookings/'+care+'/close'
+        self.req(close,'POST',{'note':'TEST'},expected=401)
+        self.req(close,'POST',{'note':'TEST'},token=customer['token'],expected=401)
+        for bad in ({},{'note':''},{'note':'   '},{'note':5},{'note':'x'*1001}):
+            self.req(close,'POST',bad,admin=True,expected=400)
+        self.req('/api/admin/bookings/B000000000000/close','POST',{'note':'TEST'},admin=True,expected=404)
+        closed=self.req(close,'POST',{'note':'TEST owner came back early'},admin=True)['booking']
+        self.assertEqual((closed['status'],closed['adminClosed']['note'],closed['adminClosed']['from']),
+                         ('completed','TEST owner came back early','active'))
+        self.req(close,'POST',{'note':'TEST twice'},admin=True,expected=409)
+        # Both parties see the note; the chat is over and the customer can still rate the care.
+        mine=self.req('/api/bookings',token=customer['token'])['bookings'][0]
+        theirs=self.req('/api/sitter/bookings',token=sitter['token'])['bookings'][0]
+        self.assertEqual((mine['status'],mine['adminClosed']['note'],theirs['adminClosed']['note']),
+                         ('completed','TEST owner came back early','TEST owner came back early'))
+        self.req('/api/messages','POST',{'booking':care,'text':'TEST late'},token=customer['token'],expected=403)
+        self.req('/api/bookings/'+care+'/review','POST',{'stars':4},token=customer['token'])
+        seen=next(b for b in self.req('/api/admin/bookings',admin=True)['bookings'] if b['id']==care)
+        self.assertEqual(seen['adminClosed']['note'],'TEST owner came back early')
+        # An order not yet in care is cancelled by the operator instead.
+        early=book('k2')
+        gone=self.req('/api/admin/bookings/'+early+'/close','POST',{'note':'TEST duplicate'},admin=True)['booking']
+        self.assertEqual((gone['status'],gone['cancelledBy'],gone['cancelReason']),('cancelled','admin','TEST duplicate'))
+
+        # The support contact is public to the apps and set by the operator alone.
+        self.assertEqual(self.req('/api/support'),{'telegram':'Rakhmdjonov'})
+        self.assertEqual(self.req('/api/admin/support',admin=True),{'telegram':'Rakhmdjonov'})
+        self.req('/api/admin/support','PUT',{'telegram':'momiq_help'},expected=401)
+        self.req('/api/admin/support','PUT',{'telegram':'momiq_help'},token=customer['token'],expected=401)
+        try:
+            for bad in ('ab','1abcd','has space','bad-dash','x'*33,5,None):
+                self.req('/api/admin/support','PUT',{'telegram':bad},admin=True,expected=400)
+            for given in ('@momiq_help','https://t.me/momiq_help',' momiq_help '):
+                self.assertEqual(self.req('/api/admin/support','PUT',{'telegram':given},admin=True),{'telegram':'momiq_help'})
+            self.assertEqual(self.req('/api/support'),{'telegram':'momiq_help'})
+            self.assertEqual(self.req('/api/admin/support','PUT',{'telegram':''},admin=True),{'telegram':''})
+            self.assertEqual(self.req('/api/support'),{'telegram':''})
+        finally:
+            with server.db() as con: con.execute('DELETE FROM settings')
 
     def test_earlier_data_moves_to_the_new_stages_and_order_chats(self):
         sitter,customer=self.marketplace_pair('06')

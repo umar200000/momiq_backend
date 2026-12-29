@@ -52,6 +52,7 @@ def setup(con):
     if 'booking' not in [r[1] for r in con.execute('PRAGMA table_info(messages)')]:
         con.execute('ALTER TABLE messages ADD COLUMN booking TEXT')
     con.execute('CREATE INDEX IF NOT EXISTS messages_booking ON messages(booking,time)')
+    con.execute('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)')
     # Chats were kept per customer and listing; they belong to that pair's latest order.
     for customer, listing in con.execute('SELECT DISTINCT user_id,sitter FROM messages WHERE booking IS NULL').fetchall():
         target = parse_id(listing)
@@ -371,7 +372,7 @@ def for_admin(con):
             'customerId': row['customer_id'], 'customer': data.get('customer') or {},
             'sitterId': row['sitter_id'], 'sitterName': data.get('sitterName', ''), 'sitterPhone': row['sitter_phone'],
             'cancelReason': data.get('cancelReason'), 'cancelledBy': data.get('cancelledBy'), 'review': data.get('review'),
-            'accepted': data.get('accepted'),
+            'accepted': data.get('accepted'), 'adminClosed': data.get('adminClosed'),
             'received': (data.get('received') or {}).get('time'), 'returned': (data.get('returned') or {}).get('time'),
         })
     return result
@@ -407,9 +408,54 @@ def _step(data, photo):
     return {'time': now(), 'photos': photos}
 
 
-def change(con, booking, actor, action, data, photo=lambda value: value):
+SUPPORT_DEFAULT = 'Rakhmdjonov'
+
+
+def support(con):
+    """Telegram username the apps open for support; empty when the operator removed it."""
+    row = con.execute("SELECT value FROM settings WHERE key='supportTelegram'").fetchone()
+    return {'telegram': row[0] if row else SUPPORT_DEFAULT}
+
+
+def set_support(con, value):
+    if not isinstance(value, str):
+        raise Rejected(400, 'Telegram username noto‘g‘ri')
+    name = re.sub(r'^(https?://)?(t\.me/|telegram\.me/)?@?', '', value.strip())
+    if name and not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{3,31}', name):
+        raise Rejected(400, 'Telegram username noto‘g‘ri: 4–32 ta lotin harfi, raqam yoki _')
+    con.execute("INSERT INTO settings VALUES('supportTelegram',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (name,))
+    return {'telegram': name}
+
+
+def close(con, booking, note):
+    """The operator ends an order for the two parties, always with a note.
+
+    A pet already in care makes it a completed order ended early; otherwise it
+    is cancelled. Either way its chat closes.
+    """
+    row = con.execute('SELECT * FROM bookings WHERE id=?', (booking,)).fetchone()
+    if not row:
+        raise Rejected(404, 'Buyurtma topilmadi')
+    if row['status'] not in OPEN:
+        raise Rejected(409, 'Bu buyurtma allaqachon yopilgan')
+    note = _text(note if isinstance(note, str) else None, 1000, 'Izoh')
+    if not note:
+        raise Rejected(400, 'Izoh yozing')
+    record = json.loads(row['data'])
+    record['adminClosed'] = {'time': now(), 'note': note, 'from': row['status']}
+    if row['status'] == 'active':
+        status = 'completed'
+    else:
+        status = 'cancelled'
+        record['cancelReason'], record['cancelledBy'] = note, 'admin'
+    con.execute('UPDATE bookings SET status=?,data=?,updated=? WHERE id=?', (status, json.dumps(record), now(), booking))
+
+
+def change(con, booking, actor, action, data, photo=lambda value: value, sitter_side=None):
     """Apply one status change inside the caller's write transaction."""
-    column = 'customer_id' if action in ('cancel', 'review') else 'sitter_id'
+    if sitter_side is None:
+        sitter_side = action not in ('cancel', 'review')
+    column = 'sitter_id' if sitter_side else 'customer_id'
     row = con.execute(f'SELECT * FROM bookings WHERE id=? AND {column}=?', (booking, actor)).fetchone()
     if not row:
         raise Rejected(404, 'Buyurtma topilmadi')
@@ -422,14 +468,16 @@ def change(con, booking, actor, action, data, photo=lambda value: value):
             raise Rejected(400, 'Bahoni 1 dan 5 gacha tanlang')
         record['review'] = {'stars': stars, 'text': _text(data.get('text', ''), 2000, 'Fikr'), 'date': now()}
     elif action in ('cancel', 'reject'):
-        # Once the sitter has the pet, the order ends with the handover only.
-        if status not in (('pending', 'accepted') if action == 'cancel' else ('pending',)):
-            raise Rejected(409, 'Bu buyurtmani bekor qilib bo‘lmaydi')
+        # Either party may cancel until the sitter has the pet; after that only
+        # the operator can end the order. A reason is always required.
+        if status not in ('pending', 'accepted'):
+            raise Rejected(409, 'Hayvon enagada: buyurtmani yakunlash uchun supportga murojaat qiling'
+                           if status == 'active' else 'Bu buyurtmani bekor qilib bo‘lmaydi')
         reason = _text(data.get('reason', ''), 1000, 'Sabab')
-        if action == 'cancel' and not reason:
+        if not reason:
             raise Rejected(400, 'Sababni yozing')
-        record['cancelReason'] = reason or 'Enaga so‘rovni rad etdi'
-        record['cancelledBy'] = 'customer' if action == 'cancel' else 'sitter'
+        record['cancelReason'] = reason
+        record['cancelledBy'] = 'sitter' if sitter_side else 'customer'
         status = 'cancelled'
     elif action == 'accept':
         if status != 'pending':

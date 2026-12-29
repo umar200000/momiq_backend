@@ -412,6 +412,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/sitters" and self.command == "GET":
                 self.reply(200, {"sitters": sitter_profiles()})
                 return
+            if path == '/api/support' and self.command == 'GET':
+                self.reply(200, marketplace.support(con))
+                return
             if path.startswith("/api/sitters/") and self.command == "GET":
                 found = marketplace.catalog(con, only=path[len("/api/sitters/"):])
                 if not found:
@@ -526,6 +529,27 @@ class Handler(BaseHTTPRequestHandler):
                 con.commit()
                 self.reply(200,{'booking':result})
                 return
+            if path == '/api/admin/support' and self.command in ('GET','PUT'):
+                if self.command == 'PUT':
+                    data = self.body()
+                    self.begin_write(con,user,role)
+                    result = marketplace.set_support(con,data.get('telegram'))
+                    self.audit(con,'support',result['telegram'])
+                else:
+                    result = marketplace.support(con)
+                con.commit()
+                self.reply(200,result)
+                return
+            closing = re.fullmatch(r'/api/admin/bookings/(B[A-F0-9]{12})/close',path)
+            if closing and self.command == 'POST':
+                data = self.body()
+                self.begin_write(con,user,role)
+                marketplace.close(con,closing[1],data.get('note'))
+                self.audit(con,'close-order',closing[1])
+                result = marketplace.admin_detail(con,closing[1])
+                con.commit()
+                self.reply(200,{'booking':result})
+                return
             if path == '/api/admin/bookings' and self.command == 'GET':
                 result = marketplace.for_admin(con)
                 con.commit()
@@ -551,11 +575,11 @@ class Handler(BaseHTTPRequestHandler):
                 sitter_side, booking_id, action = booking.groups()
                 if sitter_side and action == 'complete':
                     raise ApiError(409,'Ilovani yangilang: hayvonni topshirish endi rasm bilan tasdiqlanadi')
-                if action not in (('accept','reject','receive','handover') if sitter_side else ('cancel','review')):
+                if action not in (('accept','reject','cancel','receive','handover') if sitter_side else ('cancel','review')):
                     raise ApiError(404,'Topilmadi')
                 data = self.body()
                 self.begin_write(con,user,role)
-                marketplace.change(con,booking_id,user,action,data,photo)
+                marketplace.change(con,booking_id,user,action,data,photo,bool(sitter_side))
                 result = marketplace.for_sitter(con,user) if sitter_side else marketplace.for_customer(con,user)
                 con.commit()
                 self.reply(200,{'bookings':result})
