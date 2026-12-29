@@ -215,6 +215,8 @@ def validate_listings(data):
     if 'personal' in active and len(active)>1: raise ValueError('Xizmatlar bir vaqtda faol bo‘la olmaydi')
     return {'housing':housing,'listings':result}
 
+MIN_HOME_PHOTOS = 3
+
 def roles_for(con, uid):
     return [r[0] for r in con.execute('SELECT role FROM user_roles WHERE user_id=? ORDER BY role',(uid,))]
 
@@ -224,6 +226,16 @@ def prepare_account_write(con,uid,account,incoming):
     if not row: raise ApiError(404,'Mijoz topilmadi')
     previous = json.loads(row[0])
     sitter_availability.preserve_omitted(previous,account,incoming)
+    sitter = account.get('sitterProfile')
+    if sitter is not None:
+        before = previous.get('sitterProfile')
+        stored = (before or {}).get('homePhotos') or []
+        if isinstance(incoming.get('sitterProfile'),dict) and 'homePhotos' not in incoming['sitterProfile']:
+            # A client that does not send the gallery must not erase it.
+            sitter['homePhotos'] = stored
+        # Sitters registered before this rule keep editing their other fields.
+        if len(sitter['homePhotos'])<MIN_HOME_PHOTOS and (before is None or stored!=sitter['homePhotos']):
+            raise ApiError(400,'Kamida 3 ta uy rasmini yuklang')
     addresses = account.get('addresses',[])
     existing = list(previous.get('addresses',[]))
     ids = Counter(a.get('id','').strip() for a in addresses)

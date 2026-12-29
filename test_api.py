@@ -11,6 +11,15 @@ from urllib.error import HTTPError
 from http.server import ThreadingHTTPServer
 import server
 
+def home_photos(count=3):
+    from io import BytesIO
+    from PIL import Image
+    result=[]
+    for shade in range(count):
+        buffer=BytesIO(); Image.new('RGB',(2,2),(shade,0,0)).save(buffer,format='PNG')
+        result.append(base64.b64encode(buffer.getvalue()).decode())
+    return result
+
 class ApiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -75,7 +84,7 @@ class ApiTests(unittest.TestCase):
         payload = {'housing':'house','listings':[{'type':'boarding','pets':['cat'],'price':100000,'capacity':2,'location':{'lat':41.3,'lon':69.2,'address':'Test address'},'active':True}]}
         self.req('/api/me/listings','PUT',payload,token=token,expected=403)
         account=login['account'];account['profile'].update(first='Sitter',last='Test')
-        account['sitterProfile']={'years':1,'about':'','homePhotos':[],'housing':'house'}
+        account['sitterProfile']={'years':1,'about':'','homePhotos':home_photos(),'housing':'house'}
         self.req('/api/me','PUT',account,token=token)
         self.req('/api/me/listings','PUT',payload,token=token)
         self.assertEqual(self.req('/api/me/listings',token=token),payload)
@@ -116,7 +125,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(first['account']['profile']['first'], '')
         account = first['account']
         account['profile'].update(first='Actual', last='Person')
-        account['sitterProfile'] = {'years':2,'about':'Pet care','homePhotos':[],'housing':'house'}
+        account['sitterProfile'] = {'years':2,'about':'Pet care','homePhotos':home_photos(),'housing':'house'}
         self.req('/api/me','PUT',account,token=first['token'])
         self.req('/api/auth/logout','POST',{},token=first['token'])
         self.req('/api/me',token=first['token'],expected=401)
@@ -246,7 +255,7 @@ class ApiTests(unittest.TestCase):
         other=self.login('998900010292')
         profile=owner['account']
         profile['profile'].update(first='TEST',last='address')
-        profile['sitterProfile']={'housing':'house'}
+        profile['sitterProfile']={'housing':'house','homePhotos':home_photos()}
         with patch.object(server,'AREA',service_area.load(conf)):
             for lon,lat in [(69.2797,41.3112),(69.5822,41.4689),(70.1436,41.0167),(69.269,40.217)]:
                 address={'id':'one','label':'TEST','address':'private road','apartment':'Gate 7','lat':lat,'lon':lon}
@@ -285,7 +294,7 @@ class ApiTests(unittest.TestCase):
     def test_removed_sitter_profile_cannot_publish_after_validation(self):
         from unittest.mock import patch
         a=self.login('998900011042')
-        profile={**a['account'],'profile':{'first':'Sitter','last':'TEST'},'sitterProfile':{'housing':'house'}}
+        profile={**a['account'],'profile':{'first':'Sitter','last':'TEST'},'sitterProfile':{'housing':'house','homePhotos':home_photos()}}
         self.req('/api/me','PUT',profile,token=a['token'])
         validate=server.validate_listings
         def remove_profile(data):
@@ -337,7 +346,7 @@ class ApiTests(unittest.TestCase):
         account['profile'].update(first='TEST',last='Calendar')
         schedule={'start':540,'end':1080,'days':[True]*5+[False]*2}
         dates=['2026-12-10']
-        account['sitterProfile']={'schedule':schedule,'closedDates':dates}
+        account['sitterProfile']={'schedule':schedule,'closedDates':dates,'homePhotos':home_photos()}
         def save(data,status=200):
             return self.req('/api/me','PUT',data,token=owner['token'],expected=status)
         save(account)
@@ -358,6 +367,30 @@ class ApiTests(unittest.TestCase):
             con.execute("UPDATE users SET account=json_set(account,'$.sitterProfile.closedDates',NULL) WHERE id=?",
                         (owner['userId'],))
         self.assertNotIn('closedDates',save(legacy)['account']['sitterProfile'])
+
+    def test_new_sitter_profile_requires_three_home_photos_but_legacy_gallery_stays_editable(self):
+        owner=self.login('998900010377')
+        account=owner['account']
+        account['profile'].update(first='TEST',last='Gallery')
+        def save(photos,status=200,**extra):
+            sitter={'housing':'house',**extra}
+            if photos is not None: sitter['homePhotos']=photos
+            return self.req('/api/me','PUT',{**account,'sitterProfile':sitter},token=owner['token'],expected=status)
+        photos=home_photos(4)
+        for missing in ([],photos[:2],None):
+            self.assertEqual(save(missing,400)['error'],'Kamida 3 ta uy rasmini yuklang')
+        self.assertIsNone(self.req('/api/me',token=owner['token'])['account']['sitterProfile'])
+        self.assertEqual(save(photos[:3])['account']['sitterProfile']['homePhotos'],photos[:3])
+        save(photos[:2],400)
+        kept=save(None,about='TEST edit')['account']['sitterProfile']
+        self.assertEqual((kept['about'],kept['homePhotos']),('TEST edit',photos[:3]))
+        with server.db() as con:
+            con.execute("UPDATE users SET account=json_set(account,'$.sitterProfile.homePhotos',json_array(?)) WHERE id=?",
+                        (photos[0],owner['userId']))
+        legacy=save(photos[:1],years=5)['account']['sitterProfile']
+        self.assertEqual((legacy['years'],legacy['homePhotos']),(5,photos[:1]))
+        save([],400)
+        self.assertEqual(len(save(photos)['account']['sitterProfile']['homePhotos']),4)
 
     def test_address_identity_is_unambiguous_without_blocking_legacy_profile_edits(self):
         owner=self.login('998900010316')
