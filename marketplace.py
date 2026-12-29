@@ -271,6 +271,26 @@ def for_sitter(con, sitter):
     return [view(r, True, photos) for r in rows]
 
 
+def for_admin(con):
+    """Every order for the operator, without photos so the list stays light."""
+    rows = con.execute('SELECT b.*,s.phone AS sitter_phone FROM bookings b JOIN users s ON s.id=b.sitter_id '
+                       'ORDER BY b.created DESC LIMIT 2000').fetchall()
+    result = []
+    for row in rows:
+        data = json.loads(row['data'])
+        address = data.get('address')
+        result.append({
+            'id': row['id'], 'status': row['status'], 'created': row['created'], 'updated': row['updated'],
+            'service': row['service'], 'price': data.get('price'), 'from': row['start'], 'to': row['finish'],
+            'pets': [{'name': p.get('name', ''), 'type': p.get('otherType') or p.get('type', '')} for p in data.get('pets', [])],
+            'address': address.get('address') if isinstance(address, dict) else None,
+            'customerId': row['customer_id'], 'customer': data.get('customer') or {},
+            'sitterId': row['sitter_id'], 'sitterName': data.get('sitterName', ''), 'sitterPhone': row['sitter_phone'],
+            'cancelReason': data.get('cancelReason'), 'cancelledBy': data.get('cancelledBy'), 'review': data.get('review'),
+        })
+    return result
+
+
 def change(con, booking, actor, action, data):
     """Apply one status change inside the caller's write transaction."""
     column = 'customer_id' if action in ('cancel', 'review') else 'sitter_id'

@@ -518,6 +518,11 @@ class Handler(BaseHTTPRequestHandler):
                 con.commit()
                 self.reply(200,{'listings':items})
                 return
+            if path == '/api/admin/bookings' and self.command == 'GET':
+                result = marketplace.for_admin(con)
+                con.commit()
+                self.reply(200,{'bookings':result})
+                return
             if path == '/api/bookings' and self.command in ('GET','POST'):
                 created = None
                 if self.command == 'POST':

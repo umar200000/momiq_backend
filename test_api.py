@@ -490,6 +490,14 @@ class ApiTests(unittest.TestCase):
         self.req(path+'/review','POST',{'stars':6},token=customer['token'],expected=400)
         reviewed=self.req(path+'/review','POST',{'stars':4,'text':'TEST review'},token=customer['token'])['bookings']
         self.assertEqual(next(b for b in reviewed if b['id']==booking)['review']['stars'],4)
+        self.req('/api/admin/bookings',expected=401)
+        self.req('/api/admin/bookings',token=customer['token'],expected=401)
+        seen=next(b for b in self.req('/api/admin/bookings',admin=True)['bookings'] if b['id']==booking)
+        self.assertEqual((seen['status'],seen['service'],seen['price'],seen['pets'],seen['address'],seen['review']['stars']),
+                         ('completed','boarding',90000,[{'name':'Momi','type':'Mushuk'}],'TEST street',4))
+        self.assertEqual((seen['customer']['phone'],seen['sitterName'],seen['sitterPhone'],seen['sitterId']),
+                         ('998900030202','Sitter Real','998900030201',sitter['userId']))
+        self.assertNotIn('photo',json.dumps(seen))
         detail=self.req('/api/sitters/'+listing)['sitter']
         self.assertEqual((detail['rating'],detail['reviews'],detail['reviewList'][0]['text'],detail['reviewList'][0]['author']),
                          (4.0,1,'TEST review','Client'))
