@@ -550,6 +550,11 @@ class Handler(BaseHTTPRequestHandler):
                 con.commit()
                 self.reply(200,{'bookings':result})
                 return
+            if path == '/api/sync' and self.command == 'GET':
+                result = marketplace.stamps(con,user)
+                con.commit()
+                self.reply(200,result)
+                return
             if path == '/api/sitter/bookings' and self.command == 'GET':
                 result = marketplace.for_sitter(con,user)
                 con.commit()

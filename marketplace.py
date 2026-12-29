@@ -271,6 +271,23 @@ def for_sitter(con, sitter):
     return [view(r, True, photos) for r in rows]
 
 
+def stamps(con, user):
+    """Short fingerprints of a user's orders and chats, for both roles.
+
+    Apps poll this instead of the lists, which carry photos, and reload a list
+    only when its fingerprint changes.
+    """
+    def one(query, *args):
+        return ':'.join(str(v or 0) for v in con.execute(query, args).fetchone())
+    mine = user + '.'
+    return {
+        'orders': one('SELECT COUNT(*),MAX(updated) FROM bookings WHERE customer_id=?', user),
+        'chat': one('SELECT COUNT(*),MAX(time),SUM(deleted) FROM messages WHERE user_id=?', user),
+        'sitterOrders': one('SELECT COUNT(*),MAX(updated) FROM bookings WHERE sitter_id=?', user),
+        'sitterChat': one('SELECT COUNT(*),MAX(time),SUM(deleted) FROM messages WHERE substr(sitter,1,?)=?', len(mine), mine),
+    }
+
+
 CHAT_CLOSED = 'Chat enaga buyurtmani qabul qilgach ochiladi'
 
 

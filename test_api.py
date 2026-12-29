@@ -447,6 +447,9 @@ class ApiTests(unittest.TestCase):
                   'to':(day+timedelta(days=end)).isoformat(),'requestId':request,**extra}
             return self.req('/api/bookings','POST',body,token=token or customer['token'],expected=status)
         self.req('/api/bookings',expected=401)
+        self.req('/api/sync',expected=401)
+        quiet=self.req('/api/sync',token=sitter['token'])
+        self.assertEqual(quiet,{'orders':'0:0','chat':'0:0:0','sitterOrders':'0:0','sitterChat':'0:0:0'})
         self.assertEqual(self.req('/api/bookings',token=customer['token'])['bookings'],[])
         order(['p2'],status=400)                      # the listing accepts cats only
         order(['p1'],start=-1,status=400)             # past date
@@ -455,6 +458,11 @@ class ApiTests(unittest.TestCase):
         order(['p1'],status=400,token=sitter['token'])   # own listing, and no such pet
         created=order(['p1'])
         booking=created['id']
+        # Each side's fingerprint moves with its own list, and only then.
+        after=self.req('/api/sync',token=sitter['token'])
+        self.assertEqual((after['sitterOrders'][:2],after['orders'],after['sitterChat']),('1:',quiet['orders'],quiet['sitterChat']))
+        self.assertEqual(self.req('/api/sync',token=customer['token'])['orders'][:2],'1:')
+        self.assertEqual(self.req('/api/sync',token=sitter['token']),after)
         self.assertEqual(order(['p1'])['id'],booking)    # a retry returns the same order
         mine=created['bookings'][0]
         self.assertEqual((mine['status'],mine['price'],mine['service'],mine['pet']['name'],mine['address']['address']),
@@ -479,7 +487,9 @@ class ApiTests(unittest.TestCase):
         self.assertEqual((seen['customer']['first'],seen['customer']['phone'],seen['customerId']),
                          ('Client','998900030202',customer['userId']))
         self.assertEqual(self.req('/api/sitter/bookings',token=customer['token'])['bookings'],[])
+        before=self.req('/api/sync',token=customer['token'])['orders']
         accepted=self.req('/api/sitter/bookings/'+booking+'/accept','POST',{},token=sitter['token'])['bookings']
+        self.assertNotEqual(self.req('/api/sync',token=customer['token'])['orders'],before)
         self.assertEqual(next(b for b in accepted if b['id']==booking)['status'],'active')
         self.req('/api/sitter/bookings/'+booking+'/accept','POST',{},token=sitter['token'],expected=409)
         self.req('/api/sitter/bookings/'+booking+'/complete','POST',{},token=sitter['token'],expected=409)   # starts tomorrow
@@ -550,6 +560,7 @@ class ApiTests(unittest.TestCase):
         self.req('/api/messages','POST',{'sitter':listing,'text':'TEST self'},token=sitter['token'],expected=400)
         self.req('/api/messages','POST',{'sitter':sitter['userId']+'.personal','text':'TEST other'},token=customer['token'],expected=400)
         self.req('/api/messages','POST',hello,token=customer['token'])
+        self.assertEqual((self.req('/api/sync',token=sitter['token'])['sitterChat'][:2],self.req('/api/sync',token=customer['token'])['chat'][:2]),('1:','1:'))
         inbox=self.req('/api/sitter/messages',token=sitter['token'])
         self.assertEqual(inbox['customers'][customer['userId']]['name'],'Client Real')
         self.assertEqual([(m['text'],m['mine'],m['customer']) for m in inbox['messages']],
