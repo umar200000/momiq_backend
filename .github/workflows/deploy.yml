@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 env:
-  TESTED_ADMIN_SHA: ee3bceb083f05aaa3166db6c47e1e23c6e095471
+  TESTED_ADMIN_SHA: ec899b34299764a6367e8ced21a85fc6f421876d
 concurrency:
   group: deploy-${{ github.ref }}
   cancel-in-progress: false
