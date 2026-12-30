@@ -492,7 +492,12 @@ def change(con, booking, actor, action, data, photo=lambda value: value, sitter_
             raise Rejected(409, 'Fikrni buyurtma tugagach qoldirish mumkin')
         if type(stars) is not int or not 1 <= stars <= 5:
             raise Rejected(400, 'Bahoni 1 dan 5 gacha tanlang')
-        record['review'] = {'stars': stars, 'text': _text(data.get('text', ''), 2000, 'Fikr'), 'date': now()}
+        text = _text(data.get('text', ''), 2000, 'Fikr')
+        # One review per order, for good; a repeated send of the same one is fine.
+        given = record.get('review')
+        if given and (given.get('stars'), given.get('text')) != (stars, text):
+            raise Rejected(409, 'Bu buyurtmaga baho qo‘yilgan, uni o‘zgartirib bo‘lmaydi')
+        record['review'] = given or {'stars': stars, 'text': text, 'date': now()}
     elif action in ('cancel', 'reject'):
         # Either party may cancel until the sitter has the pet; after that only
         # the operator can end the order. A reason is always required.

@@ -524,6 +524,11 @@ class ApiTests(unittest.TestCase):
         self.req(path+'/review','POST',{'stars':6},token=customer['token'],expected=400)
         reviewed=self.req(path+'/review','POST',{'stars':4,'text':'TEST review'},token=customer['token'])['bookings']
         self.assertEqual(next(b for b in reviewed if b['id']==booking)['review']['stars'],4)
+        # The review is given once: a retry of the same send passes, a different one does not.
+        self.req(path+'/review','POST',{'stars':4,'text':'TEST review'},token=customer['token'])
+        self.assertIn('o‘zgartirib bo‘lmaydi',self.req(path+'/review','POST',{'stars':1,'text':'TEST changed'},token=customer['token'],expected=409)['error'])
+        kept=next(b for b in self.req('/api/bookings',token=customer['token'])['bookings'] if b['id']==booking)['review']
+        self.assertEqual((kept['stars'],kept['text']),(4,'TEST review'))
         self.req('/api/admin/bookings',expected=401)
         self.req('/api/admin/bookings',token=customer['token'],expected=401)
         seen=next(b for b in self.req('/api/admin/bookings',admin=True)['bookings'] if b['id']==booking)
