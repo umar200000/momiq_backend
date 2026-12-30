@@ -468,12 +468,10 @@ class ApiTests(unittest.TestCase):
         self.assertEqual((mine['status'],mine['price'],mine['service'],mine['pet']['name'],mine['address']['address']),
                          ('pending',90000,0,'Momi','TEST street'))
         self.assertNotIn('customer',mine)
-        # Capacity is 2 per day: one more cat fits, a third does not.
         order(['p3'],request='r2')
-        self.assertEqual(order(['p1'],request='r3',status=409)['error'],'Bu sanalarda enaga band. Boshqa sanani tanlang.')
         order(['p1'],start=3,end=4,request='r4')
-        busy=self.req('/api/sitters/'+listing)['sitter']['busy']
-        self.assertEqual(sorted(b['pets'] for b in busy),[1,1,1])
+        # Requests still waiting for an answer hold no place.
+        self.assertEqual(self.req('/api/sitters/'+listing)['sitter']['busy'],[])
         other=self.login('998900030999')
         path='/api/bookings/'+booking
         self.req(path+'/cancel','POST',{'reason':'TEST'},token=other['token'],expected=404)
@@ -580,7 +578,55 @@ class ApiTests(unittest.TestCase):
         address={'address':'TEST home','latitude':41.31,'longitude':69.28}
         made=self.req('/api/bookings','POST',{**body,'address':address},token=customer['token'])['bookings'][0]
         self.assertEqual(made['address'],{'address':'TEST home','lat':41.31,'lon':69.28})
+        # Once the visit is agreed, the sitter takes no other client for those days.
+        self.req('/api/sitter/bookings/'+made['id']+'/accept','POST',{},token=sitter['token'])
         self.req('/api/bookings','POST',{**body,'address':address,'petIds':['p3'],'requestId':'v2'},token=customer['token'],expected=409)
+
+    def test_only_agreed_orders_hold_a_place_and_stale_requests_expire(self):
+        import marketplace
+        from datetime import timedelta
+        sitter,customer=self.marketplace_pair('09')    # two places
+        listing=sitter['userId']+'.boarding'
+        day=marketplace.today()
+        iso=lambda n:(day+timedelta(days=n)).isoformat()
+        def book(key,start=0,end=2,pet='p1',expected=200):
+            return self.req('/api/bookings','POST',{'sitter':listing,'petIds':[pet],'from':iso(start),'to':iso(end),'requestId':key},
+                            token=customer['token'],expected=expected)
+        def accept(booking,expected=200):
+            return self.req('/api/sitter/bookings/'+booking+'/accept','POST',{},token=sitter['token'],expected=expected)
+        busy=lambda:sorted((b['from'],b['to'],b['pets']) for b in self.req('/api/sitters/'+listing)['sitter']['busy'])
+        a,b,c=(book(k,pet=p)['id'] for k,p in (('h1','p1'),('h2','p3'),('h3','p1')))
+        self.assertEqual(busy(),[])                         # three requests, nothing agreed
+        accept(a);accept(b)
+        self.assertEqual(busy(),[(iso(0),iso(2),1)]*2)
+        # Both places are agreed: the third request can no longer be accepted, nor a new one made.
+        self.assertIn('joyingiz to‘lgan',accept(c,409)['error'])
+        self.assertEqual(book('h4',expected=409)['error'],'Bu sanalarda enaga band. Boshqa sanani tanlang.')
+        # An order agreed for later days holds its place from now on, so the catalog shows it.
+        later=book('h5',start=5,end=6)['id']
+        accept(later)
+        self.assertEqual(busy(),[(iso(0),iso(2),1)]*2+[(iso(5),iso(6),1)])
+        # A pet not handed back on its last day still takes its place today.
+        self.req('/api/sitter/bookings/'+a+'/receive','POST',{'photos':home_photos(1)},token=sitter['token'])
+        with server.db() as con:
+            con.execute('UPDATE bookings SET start=?,finish=? WHERE id=?',(iso(-3),iso(-1),a))
+            con.execute('UPDATE bookings SET start=?,finish=? WHERE id=?',(iso(-3),iso(-1),b))   # agreed, never taken
+        self.assertEqual(busy(),[(iso(-3),iso(0),1),(iso(5),iso(6),1)])
+
+        # A request is cancelled the day after its first day passes unanswered.
+        fresh=book('h6',start=0,end=1)['id']
+        self.assertEqual(next(x for x in self.req('/api/bookings',token=customer['token'])['bookings'] if x['id']==c)['status'],'pending')
+        before=self.req('/api/sync',token=sitter['token'])['sitterOrders']
+        with server.db() as con:
+            con.execute('UPDATE bookings SET start=?,finish=? WHERE id=?',(iso(-1),iso(1),c))
+        mine={x['id']:x for x in self.req('/api/bookings',token=customer['token'])['bookings']}
+        self.assertEqual((mine[c]['status'],mine[c]['cancelledBy'],mine[c]['cancelReason']),
+                         ('cancelled','expired','Enaga so‘rovga o‘z vaqtida javob bermadi'))
+        self.assertEqual((mine[fresh]['status'],mine[later]['status']),('pending','accepted'))
+        self.assertNotEqual(self.req('/api/sync',token=sitter['token'])['sitterOrders'],before)
+        self.assertEqual(next(x for x in self.req('/api/sitter/bookings',token=sitter['token'])['bookings'] if x['id']==c)['cancelledBy'],'expired')
+        self.assertEqual(next(x for x in self.req('/api/admin/bookings',admin=True)['bookings'] if x['id']==c)['cancelledBy'],'expired')
+        accept(c,409)
 
     def test_each_order_has_its_own_chat_from_acceptance_to_handover(self):
         sitter,customer=self.marketplace_pair('04')

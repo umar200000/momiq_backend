@@ -16,6 +16,10 @@ SERVICES = ('boarding', 'homeVisit', 'personal')
 PET_NAMES = {'dog': 'It', 'cat': 'Mushuk'}
 OPEN = ('pending', 'accepted', 'active')
 CHAT_OPEN = ('accepted', 'active')
+# Orders that hold a place at the sitter's: agreed ones, also before they start.
+# A request still waiting for an answer holds nothing.
+HELD = ('accepted', 'active')
+EXPIRED = 'Enaga so‘rovga o‘z vaqtida javob bermadi'
 MAX_STEP_PHOTOS = 5
 MAX_PETS = 3
 _ID = re.compile(r'([a-f0-9]{1,64})\.(boarding|homeVisit|personal)')
@@ -117,13 +121,31 @@ def _ratings(con, owner=None):
     return result
 
 
+def _held(con, where='', args=()):
+    """Orders holding a place from today on, as (id, sitter, service, start, finish, pets).
+
+    A pet not handed back on its last day is still at the sitter's, so that
+    order keeps its place until today.
+    """
+    day = today().isoformat()
+    rows = con.execute("SELECT id,sitter_id,service,start,finish,pets,status FROM bookings "
+                       "WHERE status IN ('accepted','active') AND (finish>=? OR status='active')" + where, (day, *args))
+    return [(r[0], r[1], r[2], r[3], max(r[4], day) if r[6] == 'active' else r[4], r[5]) for r in rows]
+
+
 def _busy(con):
     result = {}
-    rows = con.execute(f"SELECT sitter_id,service,start,finish,pets FROM bookings WHERE status IN ({','.join('?'*len(OPEN))}) AND finish>=?",
-                       (*OPEN, today().isoformat()))
-    for sitter, service, start, finish, pets in rows:
+    for _, sitter, service, start, finish, pets in _held(con):
         result.setdefault((sitter, service), []).append({'from': start, 'to': finish, 'pets': pets})
     return result
+
+
+def expire(con):
+    """Cancel requests the sitter left unanswered past their first day."""
+    for row in con.execute("SELECT id,data FROM bookings WHERE status='pending' AND start<?", (today().isoformat(),)).fetchall():
+        record = json.loads(row[1])
+        record['cancelReason'], record['cancelledBy'] = EXPIRED, 'expired'
+        con.execute("UPDATE bookings SET status='cancelled',data=?,updated=? WHERE id=?", (json.dumps(record), now(), row[0]))
 
 
 def distance_km(origin, location):
@@ -176,10 +198,10 @@ def _day(value, label):
         raise Rejected(400, label + ' noto‘g‘ri') from None
 
 
-def _free(con, owner, item, start, finish, pets):
+def _free(con, owner, item, start, finish, pets, skip=None):
     limit = capacity(item)
-    rows = con.execute(f"SELECT start,finish,pets FROM bookings WHERE sitter_id=? AND service=? AND status IN ({','.join('?'*len(OPEN))}) AND finish>=? AND start<=?",
-                       (owner, item['type'], *OPEN, start.isoformat(), finish.isoformat())).fetchall()
+    rows = [(r[3], r[4], r[5]) for r in _held(con, ' AND sitter_id=? AND service=?', (owner, item['type']))
+            if r[0] != skip and r[4] >= start.isoformat() and r[3] <= finish.isoformat()]
     if item['type'] != 'boarding':
         # One client at a time for visits and personal care.
         return not rows and pets <= limit
@@ -285,6 +307,7 @@ def view(row, for_sitter=False, photos=None, full=False):
 
 
 def for_customer(con, customer):
+    expire(con)
     return [view(r) for r in con.execute('SELECT * FROM bookings WHERE customer_id=? ORDER BY created DESC', (customer,))]
 
 
@@ -306,6 +329,7 @@ def _photos(con, rows):
 
 
 def for_sitter(con, sitter):
+    expire(con)
     rows = con.execute('SELECT * FROM bookings WHERE sitter_id=? ORDER BY created DESC', (sitter,)).fetchall()
     return [view(r, True, _photos(con, rows)) for r in rows]
 
@@ -318,6 +342,7 @@ def stamps(con, user):
     """
     def one(query, *args):
         return ':'.join(str(v or 0) for v in con.execute(query, args).fetchone())
+    expire(con)
     mine = user + '.'
     return {
         'orders': one('SELECT COUNT(*),MAX(updated) FROM bookings WHERE customer_id=?', user),
@@ -358,6 +383,7 @@ def require_chat(con, customer, listing):
 
 def for_admin(con):
     """Every order for the operator, without photos so the list stays light."""
+    expire(con)
     rows = con.execute('SELECT b.*,s.phone AS sitter_phone FROM bookings b JOIN users s ON s.id=b.sitter_id '
                        'ORDER BY b.created DESC LIMIT 2000').fetchall()
     result = []
@@ -482,6 +508,11 @@ def change(con, booking, actor, action, data, photo=lambda value: value, sitter_
     elif action == 'accept':
         if status != 'pending':
             raise Rejected(409, 'Bu so‘rov allaqachon ko‘rib chiqilgan')
+        # A request holds no place, so the place may have gone to another order.
+        item = next((i for _, i, _, _ in listings(con, row['sitter_id'], active_only=False) if i['type'] == row['service']), None)
+        if item and not _free(con, row['sitter_id'], item, date.fromisoformat(row['start']), date.fromisoformat(row['finish']),
+                              row['pets'], skip=booking):
+            raise Rejected(409, 'Bu sanalarda joyingiz to‘lgan. So‘rovni rad eting yoki avval boshqa buyurtmani yakunlang.')
         record['accepted'] = now()
         status = 'accepted'
     elif action == 'receive':
