@@ -525,6 +525,9 @@ def change(con, booking, actor, action, data, photo=lambda value: value, sitter_
     elif action == 'handover':
         if status != 'active':
             raise Rejected(409, 'Avval hayvonni qabul qiling')
+        # The pet goes back on the last day; ending earlier is the operator's call.
+        if row['finish'] > today().isoformat():
+            raise Rejected(409, 'Topshirish kuni hali kelmadi. Muddatidan oldin topshirish uchun supportga yozing.')
         record['returned'] = _step(data, photo)
         status = 'completed'
     else:

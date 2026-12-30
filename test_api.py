@@ -507,6 +507,10 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(taken['accepted'] <= taken['received']['time'])
         self.req(step+'/receive','POST',{'photos':shots},token=sitter['token'],expected=409)
         self.req(path+'/cancel','POST',{'reason':'TEST'},token=customer['token'],expected=409)   # the sitter has the pet
+        # Not before the last day: ending early goes through support.
+        self.assertIn('Topshirish kuni hali kelmadi',self.req(step+'/handover','POST',{'photos':shots[:1]},token=sitter['token'],expected=409)['error'])
+        with server.db() as con:
+            con.execute('UPDATE bookings SET finish=? WHERE id=?',(day.isoformat(),booking))
         self.req(step+'/handover','POST',{'photos':[]},token=sitter['token'],expected=400)
         done=next(b for b in self.req(step+'/handover','POST',{'photos':shots[:1]},token=sitter['token'])['bookings'] if b['id']==booking)
         self.assertEqual((done['status'],done['returned']['count']),('completed',1))
@@ -721,6 +725,8 @@ class ApiTests(unittest.TestCase):
         self.req('/api/sitter/messages','POST',{'booking':booking,'text':'TEST x'},token=stranger['token'],expected=404)
         self.req('/api/sitter/messages','POST',{'booking':booking,'text':'TEST x'},token=customer['token'],expected=404)
         # The handover ends the chat for both; what was written stays readable.
+        with server.db() as con:
+            con.execute('UPDATE bookings SET finish=start WHERE id=?',(booking,))
         self.req('/api/sitter/bookings/'+booking+'/handover','POST',{'photos':shots},token=sitter['token'])
         ended='Buyurtma tugagan, bu chatga yozib bo‘lmaydi'
         self.assertEqual(self.req('/api/messages','POST',{'booking':booking,'text':'TEST late','requestId':'a3'},token=customer['token'],expected=403)['error'],ended)
