@@ -482,13 +482,21 @@ class ApiTests(unittest.TestCase):
         incoming=self.req('/api/sitter/bookings',token=sitter['token'])['bookings']
         self.assertEqual(len(incoming),3)
         seen=next(b for b in incoming if b['id']==booking)
-        self.assertEqual((seen['customer']['first'],seen['customer']['phone'],seen['customerId']),
-                         ('Client','998900030202',customer['userId']))
+        # Before the sitter accepts, neither side has the other's number.
+        self.assertEqual((seen['customer']['first'],'phone' in seen['customer'],seen['customerId']),
+                         ('Client',False,customer['userId']))
+        self.assertNotIn('sitterPhone',self.req('/api/bookings',token=customer['token'])['bookings'][-1])
         self.assertEqual(self.req('/api/sitter/bookings',token=customer['token'])['bookings'],[])
         before=self.req('/api/sync',token=customer['token'])['orders']
         accepted=self.req('/api/sitter/bookings/'+booking+'/accept','POST',{},token=sitter['token'])['bookings']
         self.assertNotEqual(self.req('/api/sync',token=customer['token'])['orders'],before)
         self.assertEqual(next(b for b in accepted if b['id']==booking)['status'],'accepted')
+        # Accepted: the numbers are exchanged, in the lists and in the single order.
+        mine=lambda: next(b for b in self.req('/api/bookings',token=customer['token'])['bookings'] if b['id']==booking)
+        theirs=lambda: next(b for b in self.req('/api/sitter/bookings',token=sitter['token'])['bookings'] if b['id']==booking)
+        self.assertEqual((mine()['sitterPhone'],theirs()['customer']['phone']),('998900030201','998900030202'))
+        self.assertEqual(self.req('/api/bookings/'+booking,token=customer['token'])['booking']['sitterPhone'],'998900030201')
+        self.assertNotIn('customer',mine())
         step='/api/sitter/bookings/'+booking
         shots=home_photos(2)
         self.req(step+'/accept','POST',{},token=sitter['token'],expected=409)
@@ -524,6 +532,10 @@ class ApiTests(unittest.TestCase):
         self.req(path+'/review','POST',{'stars':6},token=customer['token'],expected=400)
         reviewed=self.req(path+'/review','POST',{'stars':4,'text':'TEST review'},token=customer['token'])['bookings']
         self.assertEqual(next(b for b in reviewed if b['id']==booking)['review']['stars'],4)
+        # The order is over: the numbers are withdrawn from both sides.
+        self.assertNotIn('sitterPhone',mine())
+        self.assertNotIn('phone',theirs()['customer'])
+        self.assertEqual(theirs()['customer']['first'],'Client')
         # The review is given once: a retry of the same send passes, a different one does not.
         self.req(path+'/review','POST',{'stars':4,'text':'TEST review'},token=customer['token'])
         self.assertIn('o‘zgartirib bo‘lmaydi',self.req(path+'/review','POST',{'stars':1,'text':'TEST changed'},token=customer['token'],expected=409)['error'])

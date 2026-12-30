@@ -289,7 +289,7 @@ def create(con, customer, data, photo, require_area):
     return booking
 
 
-def view(row, for_sitter=False, photos=None, full=False):
+def view(row, for_sitter=False, photos=None, full=False, phones=None):
     data = json.loads(row['data'])
     if not full:
         # Lists stay light: the photos of both steps come with the single order.
@@ -297,18 +297,34 @@ def view(row, for_sitter=False, photos=None, full=False):
             if isinstance(data.get(step), dict):
                 data[step] = {'time': data[step].get('time'), 'count': len(data[step].get('photos') or [])}
     result = {**data, 'id': row['id'], 'status': row['status'], 'created': row['created'], 'updated': row['updated']}
+    # The two sides have each other's number only while the order is agreed
+    # and under way: not before the sitter accepts, not after it ends.
+    reachable = row['status'] in HELD
     if for_sitter:
         result['customerId'] = row['customer_id']
         result['customer'] = {**(data.get('customer') or {}), 'photo': (photos or {}).get(row['customer_id'])}
+        if not reachable:
+            result['customer'].pop('phone', None)
     else:
         # The customer's own phone is not echoed back with each order.
         result.pop('customer', None)
+        if reachable and phones and phones.get(row['sitter_id']):
+            result['sitterPhone'] = phones[row['sitter_id']]
     return result
+
+
+def _phones(con, rows):
+    """The phone numbers of the sitters of these orders that are under way."""
+    ids = {r['sitter_id'] for r in rows if r['status'] in HELD}
+    return {i: found['phone'] for i in ids
+            if (found := con.execute('SELECT phone FROM users WHERE id=?', (i,)).fetchone())}
 
 
 def for_customer(con, customer):
     expire(con)
-    return [view(r) for r in con.execute('SELECT * FROM bookings WHERE customer_id=? ORDER BY created DESC', (customer,))]
+    rows = con.execute('SELECT * FROM bookings WHERE customer_id=? ORDER BY created DESC', (customer,)).fetchall()
+    phones = _phones(con, rows)
+    return [view(r, phones=phones) for r in rows]
 
 
 def one(con, booking, user, for_sitter):
@@ -317,7 +333,8 @@ def one(con, booking, user, for_sitter):
                       (booking, user)).fetchone()
     if not row:
         raise Rejected(404, 'Buyurtma topilmadi')
-    return view(row, for_sitter, _photos(con, [row]) if for_sitter else None, full=True)
+    return view(row, for_sitter, _photos(con, [row]) if for_sitter else None, full=True,
+                phones=None if for_sitter else _phones(con, [row]))
 
 
 def _photos(con, rows):
