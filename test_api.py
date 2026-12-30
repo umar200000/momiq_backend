@@ -582,6 +582,57 @@ class ApiTests(unittest.TestCase):
         self.req('/api/sitter/bookings/'+made['id']+'/accept','POST',{},token=sitter['token'])
         self.req('/api/bookings','POST',{**body,'address':address,'petIds':['p3'],'requestId':'v2'},token=customer['token'],expected=409)
 
+    def test_photos_travel_by_reference_for_a_client_that_asks(self):
+        def call(path,method='GET',data=None,token=None,expected=200):
+            headers={'X-Momiq-Photos':'refs'}
+            if data is not None: headers['Content-Type']='application/json'
+            if token: headers['Authorization']='Bearer '+token
+            request=Request(self.base+path,data=json.dumps(data).encode() if data is not None else None,headers=headers,method=method)
+            try: response=self.client.open(request)
+            except HTTPError as e: response=e
+            self.assertEqual(response.status,expected)
+            return json.loads(response.read())
+        from io import BytesIO
+        from PIL import Image
+        import re
+        shots=[]
+        for shade in range(3):      # real photos are far longer than the test's 2x2 ones
+            buffer=BytesIO(); Image.frombytes('RGB',(24,24),bytes((i*i*(shade+3)+i//7)%251 for i in range(24*24*3))).save(buffer,format='PNG')
+            shots.append(base64.b64encode(buffer.getvalue()).decode())
+        self.assertGreater(min(map(len,shots)),256)
+        user=self.login('998900050101')
+        account={**user['account'],'profile':{'first':'Ref','last':'TEST','photo':shots[0]},
+                 'sitterProfile':{'years':1,'about':'','housing':'house','homePhotos':shots}}
+        # Sent inline, answered by reference.
+        saved=call('/api/me','PUT',account,user['token'])['account']
+        refs=saved['sitterProfile']['homePhotos']
+        self.assertTrue(all(re.fullmatch('photo:[0-9a-f]{64}',r) for r in refs+[saved['profile']['photo']]))
+        self.assertEqual(saved['profile']['photo'],refs[0])        # the same picture, the same reference
+        self.assertEqual(len(set(refs)),3)
+        # A client that does not ask keeps getting the photos themselves.
+        self.assertEqual(self.req('/api/me',token=user['token'])['account']['sitterProfile']['homePhotos'],shots)
+        again=call('/api/auth/login','POST',{'phone':'998900050101','code':'111111','role':'sitter'})
+        self.assertEqual(again['account']['sitterProfile']['homePhotos'],refs)
+        self.assertLess(len(json.dumps(again)),4000)
+        # Each reference opens the picture, to anyone holding it.
+        with self.client.open(Request(self.base+'/api/photos/'+refs[1][6:])) as picture:
+            self.assertEqual((picture.status,picture.headers['Content-Type']),(200,'image/png'))
+            self.assertIn('immutable',picture.headers['Cache-Control'])
+            self.assertEqual(picture.read(),base64.b64decode(shots[1]))
+        self.req('/api/photos/'+'0'*64,expected=404)
+        self.req('/api/photos/..%2fmomiq.sqlite3',expected=404)
+        # References sent back are the photos again: reordering the gallery changes nothing else.
+        saved['sitterProfile']['homePhotos']=refs[::-1]
+        call('/api/me','PUT',saved,user['token'])
+        stored=self.req('/api/me',token=user['token'])['account']
+        self.assertEqual((stored['sitterProfile']['homePhotos'],stored['profile']['photo']),(shots[::-1],shots[0]))
+        # An unknown reference is refused rather than stored as text.
+        saved['profile']['photo']='photo:'+'a'*64
+        self.assertEqual(call('/api/me','PUT',saved,user['token'],expected=400)['error'],'Rasm topilmadi. Uni qayta yuklang.')
+        self.assertEqual(self.req('/api/me',token=user['token'])['account']['profile']['photo'],shots[0])
+        # Errors and short text pass untouched.
+        self.assertEqual(call('/api/me',expected=401),self.req('/api/me',expected=401))
+
     def test_only_agreed_orders_hold_a_place_and_stale_requests_expire(self):
         import marketplace
         from datetime import timedelta

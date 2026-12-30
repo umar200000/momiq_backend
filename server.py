@@ -5,6 +5,7 @@ import service_area
 import sitter_availability
 import profile_export
 import marketplace
+import photos
 from marketplace import Rejected
 from media_validation import MediaBusy, validate_photo as photo
 import hashlib
@@ -286,6 +287,9 @@ class Handler(BaseHTTPRequestHandler):
             # The parser can reject requests before dispatch sets any attributes.
             print(access_record(getattr(self,'command',''),getattr(self,'path',''),code))
     def reply(self, status, body, cookie=None):
+        # The app fetches photos one by one; the admin panel takes them inline.
+        if self.headers.get('X-Momiq-Photos') == 'refs' and status < 400:
+            body = photos.outline(DATA, body)
         serialized = json.dumps(body, ensure_ascii=False)
         try:
             raw = serialized.encode()
@@ -304,7 +308,9 @@ class Handler(BaseHTTPRequestHandler):
     def body(self):
         try:
             limit = 16*1024 if urlparse(self.path).path in ('/api/auth/login','/api/admin/login') else request_json.MAX_BYTES
-            return request_json.read(self,max_bytes=limit)
+            return photos.inline(DATA, request_json.read(self,max_bytes=limit))
+        except photos.Missing:
+            raise ApiError(400, "Rasm topilmadi. Uni qayta yuklang.")
         except (request_json.BodyError, ValueError):
             self.close_connection = True
             raise
@@ -412,6 +418,20 @@ class Handler(BaseHTTPRequestHandler):
                     self.reply(503,{"ok":False})
                     return
             self.reply(200,result)
+            return
+        if self.command == "GET" and path.startswith("/api/photos/"):
+            # A photo by its reference: the name is the hash of its content,
+            # known only to who was already given the photo, and never changes.
+            found = photos.picture(DATA, path[len("/api/photos/"):])
+            if not found:
+                raise ApiError(404, "Rasm topilmadi")
+            self.send_response(200)
+            self.send_header("Content-Type", found[1])
+            self.send_header("Content-Length", str(len(found[0])))
+            self.send_header("Cache-Control", "private, max-age=31536000, immutable")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(found[0])
             return
         with db() as con:
             if path == "/api/sitters" and self.command == "GET":
