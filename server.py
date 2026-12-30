@@ -220,7 +220,9 @@ def validate_listings(data):
             address = string(location.get('address'),1000)
             if not address: raise ValueError('Manzil majburiy')
             location = {'lat':lat,'lon':lon,'address':address}
-        if kind!='homeVisit' and location is None: raise ValueError('Manzil majburiy')
+        # Every service has the sitter's own place: it is where the pet stays, or
+        # where the sitter sets out from to the client's home.
+        if location is None: raise ValueError('Manzil majburiy')
         result.append({'type':kind,'pets':pets,'price':price,'active':active,'capacity':capacity if kind=='boarding' else None,'location':location})
     active = [i['type'] for i in result if i['active']]
     if 'personal' in active and len(active)>1: raise ValueError('Xizmatlar bir vaqtda faol bo‘la olmaydi')
@@ -525,7 +527,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not initial.get('sitterProfile'): raise ApiError(403,'Avval enaga profilini to‘ldiring')
                     data = validate_listings(self.body())
                     for listing in data['listings']:
-                        if listing['active'] and listing['type']!='homeVisit':
+                        if listing['active']:
                             service_area.require(AREA,listing['location'],'production' if PRODUCTION else 'local')
                     self.begin_write(con,user,role)
                 account = json.loads(con.execute('SELECT account FROM users WHERE id=?',(user,)).fetchone()[0])

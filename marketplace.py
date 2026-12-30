@@ -253,7 +253,12 @@ def create(con, customer, data, photo, require_area):
         raise Rejected(400, 'Sanalarni tekshiring')
     if not _free(con, owner, item, start, finish, len(pets)):
         raise Rejected(409, 'Bu sanalarda enaga band. Boshqa sanani tanlang.')
-    if service == 'homeVisit':
+    # A visiting sitter comes to the client; a personal sitter does either, as
+    # the client chooses (an app that does not ask means the sitter's home).
+    place = data.get('place', 'sitter') if service == 'personal' else 'customer' if service == 'homeVisit' else 'sitter'
+    if place not in ('customer', 'sitter'):
+        raise Rejected(400, 'Parvarish joyini tanlang')
+    if place == 'customer':
         address = data.get('address')
         if not isinstance(address, dict):
             raise Rejected(400, 'Manzilni tanlang')
@@ -276,7 +281,7 @@ def create(con, customer, data, photo, require_area):
     record = {
         'sitter': listing_id(owner, service), 'sitterName': person(sitter_account) or 'Enaga',
         'service': SERVICES.index(service), 'price': item['price'], 'pets': pets, 'pet': pets[0],
-        'from': start.isoformat(), 'to': finish.isoformat(), 'address': address,
+        'from': start.isoformat(), 'to': finish.isoformat(), 'address': address, 'place': place,
         'petPassports': {key: photo(value) for key, value in passports.items()},
         'petInstructions': care, 'instructions': {},
         'customer': {'first': profile.get('first', ''), 'last': profile.get('last', ''), 'phone': row['phone']},
@@ -289,7 +294,7 @@ def create(con, customer, data, photo, require_area):
     return booking
 
 
-def view(row, for_sitter=False, photos=None, full=False, phones=None):
+def view(row, for_sitter=False, photos=None, full=False, phones=None, homes=None):
     data = json.loads(row['data'])
     if not full:
         # Lists stay light: the photos of both steps come with the single order.
@@ -300,7 +305,16 @@ def view(row, for_sitter=False, photos=None, full=False, phones=None):
     # The two sides have each other's number only while the order is agreed
     # and under way: not before the sitter accepts, not after it ends.
     reachable = row['status'] in HELD
+    # Orders from before the choice existed: visits are at the client's.
+    result['place'] = data.get('place') or ('customer' if row['service'] == 'homeVisit' else 'sitter')
     if for_sitter:
+        # How far the client's home is from the sitter's own, to decide on the trip.
+        home = (homes or {}).get(row['service'])
+        if result['place'] == 'customer' and home and isinstance(data.get('address'), dict):
+            try:
+                result['distance'] = distance_km((home['lat'], home['lon']), data['address'])
+            except (KeyError, TypeError, ValueError):
+                pass
         result['customerId'] = row['customer_id']
         result['customer'] = {**(data.get('customer') or {}), 'photo': (photos or {}).get(row['customer_id'])}
         if not reachable:
@@ -311,6 +325,11 @@ def view(row, for_sitter=False, photos=None, full=False, phones=None):
         if reachable and phones and phones.get(row['sitter_id']):
             result['sitterPhone'] = phones[row['sitter_id']]
     return result
+
+
+def _homes(con, sitter):
+    """The sitter's own place per service, as set in the listings."""
+    return {item['type']: item.get('location') for _, item, _, _ in listings(con, sitter, active_only=False)}
 
 
 def _phones(con, rows):
@@ -334,7 +353,8 @@ def one(con, booking, user, for_sitter):
     if not row:
         raise Rejected(404, 'Buyurtma topilmadi')
     return view(row, for_sitter, _photos(con, [row]) if for_sitter else None, full=True,
-                phones=None if for_sitter else _phones(con, [row]))
+                phones=None if for_sitter else _phones(con, [row]),
+                homes=_homes(con, user) if for_sitter else None)
 
 
 def _photos(con, rows):
@@ -348,7 +368,8 @@ def _photos(con, rows):
 def for_sitter(con, sitter):
     expire(con)
     rows = con.execute('SELECT * FROM bookings WHERE sitter_id=? ORDER BY created DESC', (sitter,)).fetchall()
-    return [view(r, True, _photos(con, rows)) for r in rows]
+    homes = _homes(con, sitter)
+    return [view(r, True, _photos(con, rows), homes=homes) for r in rows]
 
 
 def stamps(con, user):

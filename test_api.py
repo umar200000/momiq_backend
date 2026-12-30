@@ -589,19 +589,42 @@ class ApiTests(unittest.TestCase):
     def test_home_visit_needs_an_address_and_serves_one_client_at_a_time(self):
         from datetime import timedelta
         import marketplace
-        sitter,customer=self.marketplace_pair('03',[{'type':'homeVisit','pets':['cat'],'price':50000,'active':True}])
+        base={'lat':41.3112,'lon':69.2797,'address':'TEST base'}
+        visit={'type':'homeVisit','pets':['cat'],'price':50000,'active':True,'location':base}
+        sitter,customer=self.marketplace_pair('03',[visit])
+        # Every service is published with the sitter's own place.
+        self.req('/api/me/listings','PUT',{'housing':'house','listings':[{k:v for k,v in visit.items() if k!='location'}]},
+                 token=sitter['token'],expected=400)
         listing=sitter['userId']+'.homeVisit'
         entry=self.req('/api/sitters/'+listing)['sitter']
-        self.assertEqual((entry['pets'],entry['capacity'],entry['location']),(['Mushuk','Boshqa'],3,None))
+        self.assertEqual((entry['pets'],entry['capacity'],entry['location']),(['Mushuk','Boshqa'],3,base))
         day=marketplace.today()
         body={'sitter':listing,'petIds':['p1','p2'],'from':day.isoformat(),'to':(day+timedelta(days=1)).isoformat(),'requestId':'v1'}
         self.req('/api/bookings','POST',body,token=customer['token'],expected=400)
         address={'address':'TEST home','latitude':41.31,'longitude':69.28}
         made=self.req('/api/bookings','POST',{**body,'address':address},token=customer['token'])['bookings'][0]
-        self.assertEqual(made['address'],{'address':'TEST home','lat':41.31,'lon':69.28})
+        self.assertEqual((made['address'],made['place']),({'address':'TEST home','lat':41.31,'lon':69.28},'customer'))
+        # Before accepting, the sitter sees how far the client's home is from their own.
+        asked=self.req('/api/sitter/bookings',token=sitter['token'])['bookings'][0]
+        self.assertEqual((asked['place'],asked['distance']),('customer',0.1))
+        self.assertEqual(self.req('/api/sitter/bookings/'+made['id'],token=sitter['token'])['booking']['distance'],0.1)
         # Once the visit is agreed, the sitter takes no other client for those days.
         self.req('/api/sitter/bookings/'+made['id']+'/accept','POST',{},token=sitter['token'])
         self.req('/api/bookings','POST',{**body,'address':address,'petIds':['p3'],'requestId':'v2'},token=customer['token'],expected=409)
+        # A personal sitter cares where the client chooses: at the client's home, which
+        # needs its address, or at the sitter's own.
+        self.req('/api/me/listings','PUT',{'housing':'house','listings':[{**visit,'active':False},
+            {'type':'personal','pets':['cat'],'price':70000,'active':True,'location':base}]},token=sitter['token'])
+        own={**body,'sitter':sitter['userId']+'.personal','petIds':['p1'],'from':(day+timedelta(days=20)).isoformat(),
+             'to':(day+timedelta(days=20)).isoformat()}
+        self.req('/api/bookings','POST',{**own,'place':'moon','requestId':'v3'},token=customer['token'],expected=400)
+        self.req('/api/bookings','POST',{**own,'place':'customer','requestId':'v4'},token=customer['token'],expected=400)
+        there=self.req('/api/bookings','POST',{**own,'place':'customer','address':address,'requestId':'v5'},token=customer['token'])['bookings'][0]
+        self.assertEqual((there['place'],there['address']['address']),('customer','TEST home'))
+        self.req('/api/bookings/'+there['id']+'/cancel','POST',{'reason':'TEST plan'},token=customer['token'])
+        here=self.req('/api/bookings','POST',{**own,'place':'sitter','requestId':'v6'},token=customer['token'])['bookings'][0]
+        self.assertEqual((here['place'],here['address']),('sitter',base))
+        self.assertNotIn('distance',next(b for b in self.req('/api/sitter/bookings',token=sitter['token'])['bookings'] if b['id']==here['id']))
 
     def test_photos_travel_by_reference_for_a_client_that_asks(self):
         def call(path,method='GET',data=None,token=None,expected=200):
