@@ -697,8 +697,11 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(busy(),[])                         # three requests, nothing agreed
         accept(a);accept(b)
         self.assertEqual(busy(),[(iso(0),iso(2),1)]*2)
-        # Both places are agreed: the third request can no longer be accepted, nor a new one made.
-        self.assertIn('joyingiz to‘lgan',accept(c,409)['error'])
+        # Both places are agreed: the third request is declined at once, so its
+        # customer does not wait, and no new one can be made for those days.
+        gone=next(x for x in self.req('/api/bookings',token=customer['token'])['bookings'] if x['id']==c)
+        self.assertEqual((gone['status'],gone['cancelledBy'],gone['cancelReason']),('cancelled','full','Enaga bu sanalarda band bo‘ldi'))
+        accept(c,409)
         self.assertEqual(book('h4',expected=409)['error'],'Bu sanalarda enaga band. Boshqa sanani tanlang.')
         # An order agreed for later days holds its place from now on, so the catalog shows it.
         later=book('h5',start=5,end=6)['id']
@@ -713,6 +716,7 @@ class ApiTests(unittest.TestCase):
 
         # A request is cancelled the day after its first day passes unanswered.
         fresh=book('h6',start=0,end=1)['id']
+        c=book('h7',start=0,end=1,pet='p3')['id']
         self.assertEqual(next(x for x in self.req('/api/bookings',token=customer['token'])['bookings'] if x['id']==c)['status'],'pending')
         before=self.req('/api/sync',token=sitter['token'])['sitterOrders']
         with server.db() as con:
@@ -725,6 +729,54 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(next(x for x in self.req('/api/sitter/bookings',token=sitter['token'])['bookings'] if x['id']==c)['cancelledBy'],'expired')
         self.assertEqual(next(x for x in self.req('/api/admin/bookings',admin=True)['bookings'] if x['id']==c)['cancelledBy'],'expired')
         accept(c,409)
+
+    def test_one_place_goes_to_one_of_the_requests_that_overlap(self):
+        import marketplace
+        from datetime import timedelta
+        place={'lat':41.3112,'lon':69.2797,'address':'TEST street'}
+        sitter,customer=self.marketplace_pair('11',[{'type':'boarding','pets':['cat'],'price':90000,'capacity':1,'location':place,'active':True}])
+        listing=sitter['userId']+'.boarding'
+        day=marketplace.today()
+        iso=lambda n:(day+timedelta(days=n)).isoformat()
+        def book(key,start,end,pet='p1',expected=200):
+            return self.req('/api/bookings','POST',{'sitter':listing,'petIds':[pet],'from':iso(start),'to':iso(end),'requestId':key},
+                            token=customer['token'],expected=expected)
+        accept=lambda b,expected=200:self.req('/api/sitter/bookings/'+b+'/accept','POST',{},token=sitter['token'],expected=expected)
+        asked=lambda:{b['id']:b for b in self.req('/api/sitter/bookings',token=sitter['token'])['bookings']}
+        state=lambda b:next((x['status'],x.get('cancelledBy')) for x in self.req('/api/bookings',token=customer['token'])['bookings'] if x['id']==b)
+        # One place; days 1-3 and 2-4 overlap, days 6-10 are apart from both.
+        one,two,three=book('o1',1,3)['id'],book('o2',2,4,'p3')['id'],book('o3',6,10)['id']
+        seen=asked()
+        self.assertEqual([(seen[b]['fits'],seen[b]['rivals']) for b in (one,two,three)],[(True,1),(True,1),(True,0)])
+        self.assertEqual(self.req('/api/sitter/bookings/'+one,token=sitter['token'])['booking']['rivals'],1)
+        accept(one)
+        # The overlapping request is declined with the reason; the separate one stays and is accepted.
+        self.assertEqual((state(two),state(three)),(('cancelled','full'),('pending',None)))
+        accept(two,409)
+        accept(three)
+        # The last day is still taken: a stay may begin only the day after it.
+        book('o4',3,5,expected=409)
+        book('o5',10,12,expected=409)
+        after=book('o6',4,5)['id']
+        self.assertEqual((asked()[after]['fits'],asked()[after]['rivals']),(True,0))
+        accept(after)
+        # Orders are taken for the coming month only.
+        self.assertEqual(book('o7',29,31,expected=400)['error'],'Buyurtmani 30 kun ichidagi sanalarga berish mumkin')
+        last=book('o8',29,30)['id']
+
+        # Days off: none on a day with an agreed order; a request running into one is declined.
+        off=lambda days,expected=200:self.req('/api/sitter/days-off','PUT',{'days':days},token=sitter['token'],expected=expected)
+        self.assertEqual(self.req('/api/sitter/days-off',token=sitter['token'])['days'],[])
+        self.assertIn('buyurtmangiz bor',off([iso(2)],409)['error'])
+        self.assertEqual(off([iso(30),iso(20),iso(20),iso(-4)])['days'],[iso(20),iso(30)])
+        self.assertEqual(state(last),('cancelled','full'))
+        self.assertEqual(self.req('/api/sitters/'+listing)['sitter']['closed'],[iso(20),iso(30)])
+        book('o9',19,21,expected=409)
+        book('o10',21,22)
+        self.req('/api/sitter/days-off','PUT',{'days':[iso(1)]},token=customer['token'],expected=200)   # their own, as a sitter
+        self.req('/api/sitter/days-off','PUT',{'days':'x'},token=sitter['token'],expected=400)
+        self.assertEqual(off([])['days'],[])
+        book('o11',19,20)
 
     def test_each_order_has_its_own_chat_from_acceptance_to_handover(self):
         sitter,customer=self.marketplace_pair('04')

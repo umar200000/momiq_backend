@@ -20,6 +20,9 @@ CHAT_OPEN = ('accepted', 'active')
 # A request still waiting for an answer holds nothing.
 HELD = ('accepted', 'active')
 EXPIRED = 'Enaga so‘rovga o‘z vaqtida javob bermadi'
+FULL = 'Enaga bu sanalarda band bo‘ldi'
+# Orders are taken for the coming month only.
+AHEAD = 30
 MAX_STEP_PHOTOS = 5
 MAX_PETS = 3
 _ID = re.compile(r'([a-f0-9]{1,64})\.(boarding|homeVisit|personal)')
@@ -57,6 +60,8 @@ def setup(con):
         con.execute('ALTER TABLE messages ADD COLUMN booking TEXT')
     con.execute('CREATE INDEX IF NOT EXISTS messages_booking ON messages(booking,time)')
     con.execute('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+    # Days a sitter takes off: no order may run through them.
+    con.execute('CREATE TABLE IF NOT EXISTS days_off(sitter_id TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY(sitter_id,day))')
     # Chats were kept per customer and listing; they belong to that pair's latest order.
     for customer, listing in con.execute('SELECT DISTINCT user_id,sitter FROM messages WHERE booking IS NULL').fetchall():
         target = parse_id(listing)
@@ -168,7 +173,7 @@ def catalog(con, origin=None, only=None):
     wanted = parse_id(only) if only else None
     if only and not wanted:
         return []
-    reviews, busy, result = _ratings(con, wanted[0] if wanted else None), _busy(con), []
+    reviews, busy, result, closed = _ratings(con, wanted[0] if wanted else None), _busy(con), [], {}
     for owner, item, housing, account in listings(con, wanted[0] if wanted else None):
         if wanted and item['type'] != wanted[1]:
             continue
@@ -183,6 +188,7 @@ def catalog(con, origin=None, only=None):
             # A sitter visiting the client's home also accepts other animals, as the app offers.
             'pets': pets + (['Boshqa'] if item['type'] == 'homeVisit' else []),
             'capacity': capacity(item), 'occupied': 0, 'busy': busy.get((owner, item['type']), []),
+            'closed': closed.setdefault(owner, days_off(con, owner)) if owner not in closed else closed[owner],
             # A visiting sitter's own address stays private: the app gets a point
             # rounded to about a kilometre, enough to tell how near the sitter is.
             'location': None if item['type'] == 'homeVisit' else item.get('location'),
@@ -209,7 +215,77 @@ def _day(value, label):
         raise Rejected(400, label + ' noto‘g‘ri') from None
 
 
+def days_off(con, sitter):
+    """The days from today on that the sitter has closed."""
+    return [r[0] for r in con.execute('SELECT day FROM days_off WHERE sitter_id=? AND day>=? ORDER BY day',
+                                      (sitter, today().isoformat()))]
+
+
+def set_days_off(con, sitter, data):
+    """Replace the sitter's days off. A day with an agreed order cannot be closed;
+    requests that now run into a closed day are declined."""
+    days = data.get('days')
+    if not isinstance(days, list) or len(days) > 400:
+        raise Rejected(400, 'Kunlar noto‘g‘ri')
+    first = today()
+    chosen = sorted({_day(d, 'Kun').isoformat() for d in days})
+    chosen = [d for d in chosen if first.isoformat() <= d <= (first + timedelta(days=366)).isoformat()]
+    for _, _, _, start, finish, _ in _held(con, ' AND sitter_id=?', (sitter,)):
+        taken = next((d for d in chosen if start <= d <= finish), None)
+        if taken:
+            raise Rejected(409, f'{taken[8:]}.{taken[5:7]} kuni buyurtmangiz bor, uni yopib bo‘lmaydi')
+    con.execute('DELETE FROM days_off WHERE sitter_id=?', (sitter,))
+    con.executemany('INSERT INTO days_off VALUES(?,?)', [(sitter, d) for d in chosen])
+    _decline_unfit(con, sitter)
+    return chosen
+
+
+def _closed(con, owner, start, finish):
+    return con.execute('SELECT 1 FROM days_off WHERE sitter_id=? AND day BETWEEN ? AND ? LIMIT 1',
+                       (owner, start.isoformat(), finish.isoformat())).fetchone() is not None
+
+
+def _items(con, sitter):
+    return {item['type']: item for _, item, _, _ in listings(con, sitter, active_only=False)}
+
+
+def _decline_unfit(con, sitter):
+    """Decline the requests that can no longer be accepted, so their customers
+    do not wait for nothing."""
+    items = _items(con, sitter)
+    for row in con.execute("SELECT * FROM bookings WHERE sitter_id=? AND status='pending'", (sitter,)).fetchall():
+        item = items.get(row['service'])
+        if item and _free(con, sitter, item, date.fromisoformat(row['start']), date.fromisoformat(row['finish']), row['pets']):
+            continue
+        record = json.loads(row['data'])
+        record['cancelReason'], record['cancelledBy'] = FULL, 'full'
+        con.execute("UPDATE bookings SET status='cancelled',data=?,updated=? WHERE id=?", (json.dumps(record), now(), row['id']))
+
+
+def _outlook(con, sitter, rows):
+    """For each request: whether it still fits, and how many other requests it
+    competes with for the same place (only one of such a pair can be accepted)."""
+    items, pending, result = _items(con, sitter), [r for r in rows if r['status'] == 'pending'], {}
+    for row in pending:
+        item = items.get(row['service'])
+        start, finish = date.fromisoformat(row['start']), date.fromisoformat(row['finish'])
+        rivals = 0
+        for other in pending:
+            if other['id'] == row['id'] or other['service'] != row['service']:
+                continue
+            first, last = max(row['start'], other['start']), min(row['finish'], other['finish'])
+            if first > last:
+                continue
+            if not item or item['type'] != 'boarding' or not _free(
+                    con, sitter, item, date.fromisoformat(first), date.fromisoformat(last), row['pets'] + other['pets']):
+                rivals += 1
+        result[row['id']] = (bool(item) and _free(con, sitter, item, start, finish, row['pets']), rivals)
+    return result
+
+
 def _free(con, owner, item, start, finish, pets, skip=None):
+    if _closed(con, owner, start, finish):
+        return False
     limit = capacity(item)
     rows = [(r[3], r[4], r[5]) for r in _held(con, ' AND sitter_id=? AND service=?', (owner, item['type']))
             if r[0] != skip and r[4] >= start.isoformat() and r[3] <= finish.isoformat()]
@@ -260,8 +336,10 @@ def create(con, customer, data, photo, require_area):
     if service != 'homeVisit' and any(p.get('type') not in allowed for p in pets):
         raise Rejected(400, 'Enaga bu turdagi hayvonni qabul qilmaydi')
     start, finish = _day(data.get('from'), 'Boshlanish sanasi'), _day(data.get('to'), 'Tugash sanasi')
-    if start < today() or finish < start or finish > today() + timedelta(days=366):
+    if start < today() or finish < start:
         raise Rejected(400, 'Sanalarni tekshiring')
+    if finish > today() + timedelta(days=AHEAD):
+        raise Rejected(400, f'Buyurtmani {AHEAD} kun ichidagi sanalarga berish mumkin')
     if not _free(con, owner, item, start, finish, len(pets)):
         raise Rejected(409, 'Bu sanalarda enaga band. Boshqa sanani tanlang.')
     # A visiting sitter comes to the client; a personal sitter does either, as
@@ -305,7 +383,7 @@ def create(con, customer, data, photo, require_area):
     return booking
 
 
-def view(row, for_sitter=False, photos=None, full=False, phones=None, homes=None):
+def view(row, for_sitter=False, photos=None, full=False, phones=None, homes=None, outlook=None):
     data = json.loads(row['data'])
     if not full:
         # Lists stay light: the photos of both steps come with the single order.
@@ -326,6 +404,8 @@ def view(row, for_sitter=False, photos=None, full=False, phones=None, homes=None
                 result['distance'] = distance_km((home['lat'], home['lon']), data['address'])
             except (KeyError, TypeError, ValueError):
                 pass
+        if row['id'] in (outlook or {}):
+            result['fits'], result['rivals'] = outlook[row['id']]
         result['customerId'] = row['customer_id']
         result['customer'] = {**(data.get('customer') or {}), 'photo': (photos or {}).get(row['customer_id'])}
         if not reachable:
@@ -365,7 +445,9 @@ def one(con, booking, user, for_sitter):
         raise Rejected(404, 'Buyurtma topilmadi')
     return view(row, for_sitter, _photos(con, [row]) if for_sitter else None, full=True,
                 phones=None if for_sitter else _phones(con, [row]),
-                homes=_homes(con, user) if for_sitter else None)
+                homes=_homes(con, user) if for_sitter else None,
+                outlook=_outlook(con, user, con.execute("SELECT * FROM bookings WHERE sitter_id=? AND status='pending'", (user,)).fetchall())
+                if for_sitter and row['status'] == 'pending' else None)
 
 
 def _photos(con, rows):
@@ -380,7 +462,8 @@ def for_sitter(con, sitter):
     expire(con)
     rows = con.execute('SELECT * FROM bookings WHERE sitter_id=? ORDER BY created DESC', (sitter,)).fetchall()
     homes = _homes(con, sitter)
-    return [view(r, True, _photos(con, rows), homes=homes) for r in rows]
+    outlook = _outlook(con, sitter, rows)
+    return [view(r, True, _photos(con, rows), homes=homes, outlook=outlook) for r in rows]
 
 
 def stamps(con, user):
@@ -587,6 +670,9 @@ def change(con, booking, actor, action, data, photo=lambda value: value, sitter_
     else:
         raise Rejected(404, 'Topilmadi')
     con.execute('UPDATE bookings SET status=?,data=?,updated=? WHERE id=?', (status, json.dumps(record), now(), booking))
+    if action == 'accept':
+        # The place is taken: requests that no longer fit are declined at once.
+        _decline_unfit(con, row['sitter_id'])
 
 
 def reviews(con, sitter):

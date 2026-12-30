@@ -621,6 +621,16 @@ class Handler(BaseHTTPRequestHandler):
                 con.commit()
                 self.reply(200,{'bookings':result})
                 return
+            if path == '/api/sitter/days-off' and self.command in ('GET','PUT'):
+                if self.command == 'PUT':
+                    data = self.body()
+                    self.begin_write(con,user,role)
+                    try: marketplace.set_days_off(con,user,data)
+                    except marketplace.Rejected as e: raise ApiError(e.status,e.message)
+                result = marketplace.days_off(con,user)
+                con.commit()
+                self.reply(200,{'days':result})
+                return
             if path == '/api/sitter/reviews' and self.command == 'GET':
                 result = marketplace.reviews(con,user)
                 con.commit()
