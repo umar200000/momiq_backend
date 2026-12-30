@@ -156,6 +156,13 @@ def distance_km(origin, location):
     return round(12742 * math.asin(min(1, math.sqrt(a))), 1)
 
 
+def _near(location):
+    try:
+        return {'lat': round(location['lat'], 2), 'lon': round(location['lon'], 2)}
+    except (KeyError, TypeError):
+        return None
+
+
 def catalog(con, origin=None, only=None):
     """Public catalog. `only` returns one entry with the whole gallery and its reviews."""
     wanted = parse_id(only) if only else None
@@ -176,7 +183,11 @@ def catalog(con, origin=None, only=None):
             # A sitter visiting the client's home also accepts other animals, as the app offers.
             'pets': pets + (['Boshqa'] if item['type'] == 'homeVisit' else []),
             'capacity': capacity(item), 'occupied': 0, 'busy': busy.get((owner, item['type']), []),
-            'location': item.get('location'), 'distance': distance_km(origin, item.get('location')),
+            # A visiting sitter's own address stays private: the app gets a point
+            # rounded to about a kilometre, enough to tell how near the sitter is.
+            'location': None if item['type'] == 'homeVisit' else item.get('location'),
+            'near': _near(item.get('location')),
+            'distance': distance_km(origin, item.get('location')),
             'rating': round(sum(r['stars'] for r in received)/len(received), 1) if received else None,
             'reviews': len(received), 'homePhotoCount': len(photos),
             'homePhotos': photos if wanted else photos[:1],

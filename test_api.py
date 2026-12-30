@@ -597,7 +597,10 @@ class ApiTests(unittest.TestCase):
                  token=sitter['token'],expected=400)
         listing=sitter['userId']+'.homeVisit'
         entry=self.req('/api/sitters/'+listing)['sitter']
-        self.assertEqual((entry['pets'],entry['capacity'],entry['location']),(['Mushuk','Boshqa'],3,base))
+        # The visiting sitter's address is not published, only how far they are.
+        self.assertEqual((entry['pets'],entry['capacity'],entry['location']),(['Mushuk','Boshqa'],3,None))
+        self.assertEqual(entry['near'],{'lat':41.31,'lon':69.28})
+        self.assertNotIn('TEST base',json.dumps(entry))
         day=marketplace.today()
         body={'sitter':listing,'petIds':['p1','p2'],'from':day.isoformat(),'to':(day+timedelta(days=1)).isoformat(),'requestId':'v1'}
         self.req('/api/bookings','POST',body,token=customer['token'],expected=400)
